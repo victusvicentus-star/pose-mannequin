@@ -1,4 +1,4 @@
-const CACHE = 'pm-v10';
+const CACHE = 'pm-v11';
 const SHELL = ['./', 'index.html', 'app.js', 'css/style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

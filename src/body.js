@@ -477,14 +477,30 @@ export class Figure {
     const bustAge = sstep(9, 17, d.age);
     const bustR = Math.max(0, 0.058 * femSx * p.bust * bustAge * v - 0.006 * v);
     const pecR = Math.max(0, 0.05 * Math.max(0, p.muscleChest + (1 - sx) * 0.14) * bustAge * v - 0.006 * v);
-    const yBust = 0.31 * u - d.spine;
+    const yBust = 0.31 * u - d.spine - 0.014 * v * sstep(35, 85, d.age);
     const pb = prof(0.31 * u);
     for (const sg of [1, -1]) {
       if (bustR > 0.003) {
-        this._mesh(ellipsoid(bustR * 1.12, bustR * 1.1, bustR * 0.9, 28, 20), 'chest', [sg * pb.rx * 0.40, yBust - 0.004 * v, pb.zf * 0.54]);
+        this._mesh(ellipsoid(bustR * 1.12, bustR * 1.1, bustR * 0.9, 28, 20), 'chest', [sg * pb.rx * 0.40, yBust - 0.004 * v, pb.zf * 0.54]).rotation.y = sg * 0.2;
       }
       if (pecR > 0.003) {
         this._mesh(ellipsoid(pecR * 1.2, pecR * 0.9, pecR * 0.62), 'chest', [sg * pb.rx * 0.42, yBust + 0.012 * v, pb.zf * 0.86]);
+      }
+    }
+    // erector spinae columns and shoulder blades (Simblet, The Torso Muscles)
+    // each form sits just under the surface and only rises above it as muscle grows and fat shrinks
+    {
+      const mb2 = Math.min(1.2, Math.max(0, p.muscleBack + (1 - sx) * 0.1));
+      const lean = 1 - Math.min(0.8, p.fat * 0.6);
+      const kb = Math.max(0, 0.02 + 0.3 * mb2 * lean);
+      const yE = 0.105 * u, pe = prof(yE);
+      const ySc = 0.345 * u, ps = prof(ySc);
+      const rzE = 0.014 * v, rzS = 0.011 * v;
+      for (const sg of [1, -1]) {
+        this._mesh(ellipsoid(0.02 * v, 0.1 * u, rzE, 20, 24), 'spine', [sg * 0.024 * v, yE, -pe.zb + rzE * (1 - kb)]);
+        const sc = this._mesh(ellipsoid(0.036 * v, 0.07 * u, rzS, 22, 22), 'chest', [sg * 0.078 * v, ySc - d.spine, -ps.zb + rzS * (1 - kb)]);
+        sc.rotation.z = -sg * 0.14;
+        sc.rotation.y = sg * 0.2;
       }
     }
     // trapezius: slope from the neck to the shoulders
