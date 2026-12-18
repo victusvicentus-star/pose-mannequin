@@ -72,8 +72,8 @@ export function computeDims(p) {
 
 // Torso profile: keys at adult-scale meters measured from the pelvis joint.
 const KEY_Y = [-0.14, -0.08, -0.02, 0.06, 0.12, 0.20, 0.30, 0.40, 0.455, 0.50];
-const RX_M = [0.096, 0.134, 0.142, 0.128, 0.116, 0.128, 0.156, 0.178, 0.114, 0.052];
-const RX_F = [0.100, 0.160, 0.176, 0.142, 0.098, 0.108, 0.134, 0.150, 0.102, 0.050];
+const RX_M = [0.096, 0.134, 0.142, 0.128, 0.116, 0.126, 0.148, 0.162, 0.114, 0.052];
+const RX_F = [0.100, 0.160, 0.176, 0.142, 0.098, 0.106, 0.128, 0.140, 0.102, 0.050];
 const ZF_M = [0.070, 0.084, 0.086, 0.082, 0.080, 0.085, 0.095, 0.105, 0.080, 0.062];
 const ZF_F = [0.070, 0.088, 0.088, 0.078, 0.070, 0.076, 0.094, 0.098, 0.076, 0.058];
 const ZB_M = [0.074, 0.090, 0.094, 0.085, 0.078, 0.080, 0.088, 0.092, 0.074, 0.058];
@@ -463,6 +463,15 @@ export class Figure {
     this._mesh(loftGeometry(loft(0.0, 0.23, 14, 0, 0.982), { ext0: 0.04 * v, ext1: 0.04 * v }), 'spine');
     // the ribcage leans back a little when standing (Simblet, The Torso)
     this._mesh(loftGeometry(loft(0.17, 0.50, 18, d.spine), { ext0: 0.04 * v, ext1: 0.012 * v }), 'chest').rotation.x = -0.05;
+    // buttocks: two rounded masses over the back of the pelvis (gluteus maximus under the surface fat)
+    {
+      const gy = -0.045 * u;
+      const pg = prof(gy);
+      const gk = Math.max(0.5, p.glutes) * (0.8 + 0.3 * sx) * (1 + p.fat * 0.12);
+      for (const sg of [1, -1]) {
+        this._mesh(ellipsoid(0.062 * v * gk, 0.072 * v, 0.034 * v * gk, 32, 22), 'hips', [sg * 0.05 * v, gy - 0.012 * v, -pg.zb * 0.64]);
+      }
+    }
     // bust / pecs
     const femSx = sx * sx;
     const bustAge = sstep(9, 17, d.age);
@@ -480,13 +489,13 @@ export class Figure {
     }
     // trapezius: slope from the neck to the shoulders
     for (const sg of [1, -1]) {
-      const m = this._mesh(ellipsoid(0.075 * v, 0.03 * v, 0.05 * v, 20, 12), 'chest', [sg * 0.085 * v, 0.455 * u - d.spine - 0.012 * v, -0.012 * v]);
-      m.rotation.z = -sg * 0.3;
+      const m = this._mesh(ellipsoid(0.075 * v, 0.03 * v, 0.05 * v, 20, 12), 'chest', [sg * 0.085 * v, 0.452 * u - d.spine - 0.012 * v, -0.012 * v]);
+      m.rotation.z = -sg * 0.32;
     }
     // neck + head
     const neckR = lerp(0.064, 0.052, sx) * (1 + 0.1 * (p.muscleBack + (1 - sx) * 0.12)) * v * (0.85 + 0.15 * d.hk);
     const nl = d.neck;
-    this._mesh(limbGeometry(nl + 0.045 * v, (t) => neckR * (0.9 + 0.12 * (1 - t) + 0.2 * Math.max(0, 1 - t / 0.3) ** 2), { up: true, capA: 0.3, capB: 0.2, seg: 16 }), 'neck', [0, -0.045 * v, 0]);
+    this._mesh(limbGeometry(nl + 0.045 * v, (t) => neckR * (0.9 + 0.12 * (1 - t) + 0.2 * Math.max(0, 1 - t / 0.3) ** 2), { up: true, capA: 0.3, capB: 0.2, seg: 40, n: 20 }), 'neck', [0, -0.045 * v, 0]);
     const hd = d.head;
     this._mesh(headGeometry(hd.rx, hd.ry, hd.rz), 'head', [0, hd.cy, 0]);
     this.markerMesh = this._mesh(ellipsoid(0.011 * d.hk * s, 0.02 * d.hk * s, 0.016 * d.hk * s, 12, 8), 'head', [0, hd.cy - 0.012 * d.hk * s, hd.rz * 0.97]);
@@ -498,26 +507,49 @@ export class Figure {
     const fatA = 1 + p.fat * 0.22;
     const fatL = 1 + p.fat * 0.3;
     const armK = p.armVol * (1 + 0.22 * mA) * fatA * lerp(1.1, 0.93, sx) * v;
-    const upperR = smoothCurve([[0, 0.046], [0.12, 0.052], [0.35, 0.049], [0.6, 0.042], [0.85, 0.036], [1, 0.034]]);
-    const foreR = smoothCurve([[0, 0.034], [0.18, 0.040], [0.4, 0.038], [0.75, 0.027], [1, 0.021]]);
+    const upperR = smoothCurve([[0, 0.046], [0.12, 0.052], [0.35, 0.049], [0.6, 0.043], [0.85, 0.038], [1, 0.0365]]);
+    const foreR = smoothCurve([[0, 0.0355], [0.18, 0.040], [0.4, 0.038], [0.75, 0.027], [1, 0.021]]);
     const legK = (1 + 0.25 * mL) * fatL * v;
-    const thighR = smoothCurve([[0, 0.086], [0.15, 0.090], [0.45, 0.078], [0.8, 0.060], [1, 0.052]]);
-    const shinR = smoothCurve([[0, 0.052], [0.2, 0.058], [0.38, 0.055], [0.75, 0.038], [1, 0.030]]);
+    const thighR = smoothCurve([[0, 0.079], [0.15, 0.090], [0.45, 0.079], [0.8, 0.064], [1, 0.057]]);
+    const shinR = smoothCurve([[0, 0.0548], [0.2, 0.058], [0.38, 0.055], [0.75, 0.038], [1, 0.030]]);
     const thighK = legK * p.thigh * lerp(1, 1.08, sx);
     const calfK = legK * p.calf;
     const hsz = d.hs * s;
     const G = (t, mu, sd) => Math.exp(-(((t - mu) / sd) ** 2));
     const pos0 = (x) => Math.max(0, x);
     // surface forms: deltoid / biceps / triceps, forearm, quadriceps / hamstrings, calf
-    const upperMod = (t, c, sx2) => 1 + 0.06 * G(t, 0.12, 0.14) + 0.07 * G(t, 0.42, 0.2) * pos0(c) + 0.06 * G(t, 0.42, 0.22) * pos0(-c);
-    const foreMod = (t, c, sx2) => 1 + 0.1 * G(t, 0.15, 0.17) - 0.16 * sstep(0.5, 1, t) * Math.abs(sx2) + 0.1 * sstep(0.5, 1, t) * Math.abs(c);
-    const thighMod = (t, c, sx2) => 1 + 0.07 * G(t, 0.36, 0.24) * pos0(c) + 0.05 * G(t, 0.3, 0.25) * pos0(-c) + 0.03 * G(t, 0.3, 0.2) * Math.abs(sx2);
-    const shinMod = (t, c, sx2) => 1 + 0.2 * G(t, 0.26, 0.15) * pos0(-c) - 0.05 * G(t, 0.3, 0.2) * pos0(c) - 0.1 * sstep(0.6, 1, t) * Math.abs(sx2) - 0.07 * sstep(0.7, 1, t) * pos0(-c);
+    // surface forms from the anatomy plates: deltoid cap, biceps / triceps, flexor and extensor masses,
+    // quadriceps with the vastus medialis teardrop, hamstrings, gastrocnemius heads, malleoli
+    const upperModF = (sg) => (t, c, s2) => {
+      const lat = sg * s2;
+      return 1 + 0.05 * G(t, 0.14, 0.13) + 0.07 * G(t, 0.2, 0.15) * pos0(lat) + 0.03 * G(t, 0.2, 0.15) * pos0(c)
+        + 0.07 * G(t, 0.42, 0.2) * pos0(c) + 0.06 * G(t, 0.42, 0.22) * pos0(-c)
+        - 0.03 * G(t, 0.52, 0.08) * pos0(lat) + 0.05 * sstep(0.82, 1, t) * Math.abs(s2);
+    };
+    const foreModF = (sg) => (t, c, s2) => {
+      const lat = sg * s2;
+      return 1 + 0.07 * G(t, 0.15, 0.17) + 0.05 * G(t, 0.22, 0.14) * pos0(c) + 0.03 * G(t, 0.28, 0.2) * pos0(-lat)
+        - 0.16 * sstep(0.5, 1, t) * Math.abs(s2) + 0.1 * sstep(0.5, 1, t) * Math.abs(c);
+    };
+    const thighModF = (sg) => (t, c, s2) => {
+      const lat = sg * s2;
+      return 1 + 0.07 * G(t, 0.36, 0.24) * pos0(c) + 0.05 * G(t, 0.3, 0.25) * pos0(-c) + 0.02 * G(t, 0.3, 0.2) * Math.abs(s2)
+        + 0.04 * G(t, 0.22, 0.2) * pos0(lat) + 0.05 * G(t, 0.12, 0.14) * pos0(-lat)
+        + 0.07 * G(t, 0.84, 0.09) * pos0(-lat) * (0.4 + 0.6 * pos0(c))
+        + 0.04 * sstep(0.86, 1, t) * Math.abs(s2);
+    };
+    const shinModF = (sg) => (t, c, s2) => {
+      const lat = sg * s2;
+      return 1 + 0.17 * G(t, 0.26, 0.15) * pos0(-c) + 0.05 * G(t, 0.3, 0.12) * pos0(-c) * pos0(-lat) + 0.03 * G(t, 0.2, 0.12) * pos0(-c) * pos0(lat)
+        + 0.03 * G(t, 0.55, 0.12) * pos0(-c)
+        - 0.05 * G(t, 0.3, 0.2) * pos0(c) - 0.1 * sstep(0.6, 1, t) * Math.abs(s2) - 0.09 * sstep(0.7, 1, t) * pos0(-c)
+        + 0.03 * (1 - sstep(0, 0.1, t)) * Math.abs(s2);
+    };
     for (const [S, sg] of [['L', 1], ['R', -1]]) {
       this._mesh(limbGeometry(d.clav, () => 0.028 * v, { up: false, capA: 1, capB: 1, n: 2, seg: 12 }), 'clav' + S, null, this.skin, [0, 0, sg * Math.PI / 2]);
-      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 44, n: 28, mod: upperMod }), 'shoulder' + S);
+      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 44, n: 28, mod: upperModF(sg), capA: 0.62 }), 'shoulder' + S);
       this._mesh(ellipsoid(upperR(1) * armK * 0.97, upperR(1) * armK * 0.97, upperR(1) * armK * 0.97, 48, 32), 'elbow' + S);
-      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK, { seg: 44, n: 28, mod: foreMod }), 'elbow' + S);
+      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK, { seg: 44, n: 28, mod: foreModF(sg) }), 'elbow' + S);
       this._mesh(ellipsoid(foreR(1) * armK * 0.8, foreR(1) * armK * 0.95, foreR(1) * armK * 1.0, 32, 22), 'wrist' + S);
       const pw = d.palm;
       {
@@ -549,19 +581,25 @@ export class Figure {
         this._mesh(ellipsoid(re * 0.5, re * 0.6, re * 0.42, 14, 10), 'elbow' + S, [0, 0.004 * s, -re * 0.82]);
       }
       // legs
-      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 48, n: 28, mod: thighMod }), 'hip' + S);
+      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 48, n: 28, mod: thighModF(sg), capA: 0.6 }), 'hip' + S);
       this._mesh(ellipsoid(thighR(1) * thighK * 0.97, thighR(1) * thighK * 0.97, thighR(1) * thighK * 0.97, 48, 32), 'knee' + S);
-      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 44, n: 28, mod: shinMod }), 'knee' + S);
+      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 44, n: 28, mod: shinModF(sg) }), 'knee' + S);
       {
         const rk = thighR(1) * thighK;
-        this._mesh(ellipsoid(rk * 0.45, rk * 0.55, rk * 0.3, 16, 12), 'knee' + S, [0, 0.004 * s, rk * 0.82]);
+        this._mesh(ellipsoid(rk * 0.36, rk * 0.44, rk * 0.16, 20, 14), 'knee' + S, [0, 0.002 * s, rk * 0.92]);
       }
       const fs = p.foot * d.thin;
-      this._mesh(ellipsoid(shinR(1) * calfK * 0.9, shinR(1) * calfK * 1.0, shinR(1) * calfK * 0.96, 32, 22), 'ankle' + S);
+      this._mesh(ellipsoid(shinR(1) * calfK * 1.06, shinR(1) * calfK * 1.0, shinR(1) * calfK * 0.84, 32, 22), 'ankle' + S);
+      {
+        // malleoli: inner ankle bone sits higher, outer one lower and a little behind
+        const ra = shinR(1) * calfK;
+        this._mesh(ellipsoid(ra * 0.2, ra * 0.36, ra * 0.34, 16, 12), 'ankle' + S, [-sg * ra * 0.95, 0.008 * s, -ra * 0.02]);
+        this._mesh(ellipsoid(ra * 0.2, ra * 0.32, ra * 0.32, 16, 12), 'ankle' + S, [sg * ra * 0.95, -0.004 * s, -ra * 0.1]);
+      }
       {
         // foot: heel, raised arch, instep, ball (lofted along its length, then laid along +z)
         const fz = (z, w, below, above) => ({ y: z * fs * s, rx: w * fs * s, zf: below * s, zb: above * s });
-        const foot = [fz(-0.066, 0.026, 0.032, 0.030), fz(-0.05, 0.034, 0.036, 0.036), fz(-0.02, 0.037, 0.030, 0.044), fz(0.02, 0.040, 0.026, 0.044), fz(0.06, 0.046, 0.030, 0.036), fz(0.10, 0.050, 0.033, 0.030), fz(0.122, 0.047, 0.029, 0.024), fz(0.142, 0.039, 0.022, 0.016)];
+        const foot = [fz(-0.066, 0.026, 0.032, 0.030), fz(-0.05, 0.034, 0.036, 0.036), fz(-0.02, 0.037, 0.030, 0.044), fz(0.02, 0.040, 0.026, 0.044), fz(0.06, 0.046, 0.029, 0.031), fz(0.10, 0.050, 0.032, 0.021), fz(0.122, 0.047, 0.029, 0.016), fz(0.142, 0.039, 0.022, 0.010)];
         const fg = loftGeometry(foot, { seg: 28, ext0: 0.012 * s, ext1: 0.018 * s, capN: 5 });
         fg.rotateX(Math.PI / 2);
         this._mesh(fg, 'ankle' + S, [0, -0.038 * s, 0]);
