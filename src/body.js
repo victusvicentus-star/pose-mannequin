@@ -72,12 +72,12 @@ export function computeDims(p) {
 
 // Torso profile: keys at adult-scale meters measured from the pelvis joint.
 const KEY_Y = [-0.14, -0.08, -0.02, 0.06, 0.12, 0.20, 0.30, 0.40, 0.455, 0.50];
-const RX_M = [0.098, 0.142, 0.150, 0.138, 0.126, 0.130, 0.150, 0.165, 0.112, 0.052];
-const RX_F = [0.100, 0.155, 0.168, 0.145, 0.112, 0.118, 0.140, 0.150, 0.102, 0.050];
+const RX_M = [0.096, 0.134, 0.142, 0.128, 0.116, 0.128, 0.156, 0.178, 0.114, 0.052];
+const RX_F = [0.100, 0.160, 0.176, 0.142, 0.098, 0.108, 0.134, 0.150, 0.102, 0.050];
 const ZF_M = [0.070, 0.084, 0.086, 0.082, 0.080, 0.085, 0.095, 0.105, 0.080, 0.062];
-const ZF_F = [0.070, 0.088, 0.090, 0.082, 0.075, 0.078, 0.092, 0.098, 0.076, 0.058];
+const ZF_F = [0.070, 0.088, 0.088, 0.078, 0.070, 0.076, 0.094, 0.098, 0.076, 0.058];
 const ZB_M = [0.074, 0.090, 0.094, 0.085, 0.078, 0.080, 0.088, 0.092, 0.074, 0.058];
-const ZB_F = [0.078, 0.100, 0.108, 0.092, 0.076, 0.078, 0.086, 0.088, 0.070, 0.054];
+const ZB_F = [0.078, 0.102, 0.112, 0.090, 0.070, 0.074, 0.086, 0.090, 0.070, 0.054];
 const W_HIPS = [0.8, 1, 1, 0.4, 0, 0, 0, 0, 0, 0];
 const W_GLUT = [0.5, 1, 0.8, 0.2, 0, 0, 0, 0, 0, 0];
 const W_WAIST = [0, 0, 0.2, 0.8, 1, 0.8, 0.2, 0, 0, 0];
@@ -666,21 +666,51 @@ function addMesh(group, geo, mat, x = 0, y = 0, z = 0, rot) {
 export function buildHairMeshes(g, style, hd, mat) {
   const { rx, ry, rz, cy } = hd;
   const cap = (scale, slope = 0.55, off = -0.02) => addMesh(g, hairShell(hd, scale, slope, off), mat);
+  // flowing hair curtain around the back and sides: bulges slightly, curls in at an uneven, wavy hem
   const skirt = (h, rTop, rBot, yTop) => {
-    const geo = new THREE.CylinderGeometry(1, 1, h, 28, 1, true, 0.2 * Math.PI, 1.6 * Math.PI);
-    const m = addMesh(g, geo, mat, 0, yTop - h / 2, 0);
-    geo.translate(0, 0, 0);
-    // taper by editing vertices
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const t = (pos.getY(i) + h / 2) / h; // 0 bottom .. 1 top
-      const r = lerp(rBot, rTop, t);
-      pos.setX(i, pos.getX(i) * r);
-      pos.setZ(i, pos.getZ(i) * r * (rz / rx));
+    const NU = 44, NV = 16, a0 = 0.2 * Math.PI, a1 = 1.8 * Math.PI;
+    const pos = [], idx = [];
+    for (let i = 0; i <= NU; i++) {
+      const phi = lerp(a0, a1, i / NU);
+      const back = (1 - Math.cos(phi)) / 2; // 0 front .. 1 back
+      const L = h * (lerp(0.4, 1.0, Math.pow(back, 0.6)) + 0.035 * Math.sin(phi * 7 + 1));
+      for (let k = 0; k <= NV; k++) {
+        const t = k / NV;
+        let r = lerp(rTop, rBot, Math.pow(t, 0.8)) * (1 + 0.07 * Math.sin(Math.PI * Math.min(1, t * 1.15)));
+        if (t > 0.8) r *= 1 - 0.1 * Math.pow((t - 0.8) / 0.2, 2);
+        pos.push(Math.sin(phi) * r, yTop - t * L, Math.cos(phi) * r * (rz / rx));
+      }
     }
-    pos.needsUpdate = true;
+    for (let i = 0; i < NU; i++) for (let k = 0; k < NV; k++) {
+      const a = i * (NV + 1) + k, b = a + 1, c = a + NV + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
     geo.computeVertexNormals();
-    return m;
+    return addMesh(g, geo, mat);
+  };
+  // smooth tapered tube along a curve (ponytail, twin tails)
+  const tube = (pts, rFn) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+    const SEG = 30, RAD = 12;
+    const geo = new THREE.TubeGeometry(curve, SEG, 1, RAD, false);
+    const pa = geo.attributes.position;
+    const c = new THREE.Vector3(), v = new THREE.Vector3();
+    for (let i = 0; i <= SEG; i++) {
+      curve.getPointAt(i / SEG, c);
+      const r = rFn(i / SEG);
+      for (let j = 0; j <= RAD; j++) {
+        const id = i * (RAD + 1) + j;
+        v.fromBufferAttribute(pa, id).sub(c).multiplyScalar(r).add(c);
+        pa.setXYZ(id, v.x, v.y, v.z);
+      }
+    }
+    geo.computeVertexNormals();
+    addMesh(g, geo, mat);
+    const e = pts[pts.length - 1];
+    addMesh(g, ellipsoid(rFn(1), rFn(1) * 1.2, rFn(1), 12, 8), mat, e[0], e[1], e[2]);
   };
   const blob = (x, y, z, r, sy = 1) => addMesh(g, ellipsoid(r, r * sy, r, 14, 10), mat, x, y, z);
   switch (style) {
@@ -697,18 +727,14 @@ export function buildHairMeshes(g, style, hd, mat) {
       break;
     case 'ponytail':
       cap(1.07);
-      for (let i = 0; i < 6; i++) {
-        const t = i / 5;
-        blob(0, cy + ry * lerp(0.35, -1.6, t), -rz * lerp(1.0, 1.5, Math.sin(t * Math.PI * 0.8)), rx * lerp(0.36, 0.17, t), 1.4);
-      }
+      tube([[0, cy + ry * 0.6, -rz * 0.95], [0, cy + ry * 0.62, -rz * 1.45], [0, cy + ry * 0.15, -rz * 1.95], [0, cy - ry * 0.8, -rz * 2.0], [0, cy - ry * 1.7, -rz * 1.65]],
+        (t) => rx * (0.1 + 0.24 * Math.pow(1 - t, 0.8)) * (1 + 0.3 * Math.sin(Math.PI * Math.min(1, t * 1.3))));
       break;
     case 'twintails':
       cap(1.07);
       for (const sg of [1, -1]) {
-        for (let i = 0; i < 6; i++) {
-          const t = i / 5;
-          blob(sg * rx * lerp(1.1, 1.35, t), cy + ry * lerp(0.35, -1.9, t), -rz * 0.15, rx * lerp(0.3, 0.14, t), 1.5);
-        }
+        tube([[sg * rx * 0.85, cy + ry * 0.5, -rz * 0.2], [sg * rx * 1.45, cy + ry * 0.4, -rz * 0.25], [sg * rx * 1.95, cy - ry * 0.4, -rz * 0.1], [sg * rx * 1.85, cy - ry * 1.5, 0], [sg * rx * 1.6, cy - ry * 2.5, -rz * 0.15]],
+          (t) => rx * (0.08 + 0.2 * Math.pow(1 - t, 0.8)) * (1 + 0.3 * Math.sin(Math.PI * Math.min(1, t * 1.3))));
       }
       break;
     case 'bun':
@@ -730,9 +756,20 @@ export function buildHairMeshes(g, style, hd, mat) {
       }
       break;
     }
-    case 'curly':
-      cap(1.4, 0.35, -0.1);
+    case 'curly': {
+      cap(1.08, 0.35, -0.1);
+      const N = 54;
+      for (let i = 0; i < N; i++) {
+        const u = (i + 0.5) / N;
+        const th = Math.acos(1 - u * 1.55); // from the crown down to below ear level
+        const ph = i * 2.399963;
+        const nx = Math.sin(th) * Math.sin(ph), ny = Math.cos(th), nz = Math.sin(th) * Math.cos(ph);
+        if (nz > 0.35 && ny < 0.75) continue; // keep the face clear
+        const rr = rx * (0.27 + 0.05 * Math.sin(i * 1.7));
+        blob(nx * rx * 1.05, cy + ny * ry * 1.02, nz * rz * 1.05, rr, 0.95);
+      }
       break;
+    }
     default:
       break;
   }
