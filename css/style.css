@@ -57,3 +57,4 @@ button { font-family: inherit; cursor: pointer; }
   #app { grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr) 340px; }
   #panel { max-height: none; border-radius: 0; border-top: 0; border-left: 1px solid var(--line); height: 100dvh; }
 }
+.fig.add:disabled { opacity: .35; }

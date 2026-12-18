@@ -534,6 +534,8 @@ function renderTop() {
         onclick: () => selectFigure(i),
       }, String(i + 1))),
       h('button', { class: 'fig add', type: 'button', title: t('add_fig'), onclick: onAdd }, '+'),
+      h('button', { class: 'fig add', type: 'button', title: t('dup_fig'), onclick: onDup, disabled: app.figs.length >= 5 }, '\u29C9'),
+      h('button', { class: 'fig add', type: 'button', title: t('del_fig'), onclick: onDel, disabled: app.figs.length <= 1 }, '\u2212'),
     ),
     h('div', { class: 'tools' },
       h('button', { class: 'tb', type: 'button', title: t('undo'), disabled: history.idx <= 0, onclick: undo }, '↶'),
