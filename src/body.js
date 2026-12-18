@@ -518,25 +518,30 @@ export class Figure {
       this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 44, n: 28, mod: upperMod }), 'shoulder' + S);
       this._mesh(ellipsoid(upperR(1) * armK * 0.97, upperR(1) * armK * 0.97, upperR(1) * armK * 0.97, 48, 32), 'elbow' + S);
       this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK, { seg: 44, n: 28, mod: foreMod }), 'elbow' + S);
-      this._mesh(ellipsoid(foreR(1) * armK * 0.86, foreR(1) * armK * 1.0, foreR(1) * armK * 1.08, 32, 22), 'wrist' + S);
+      this._mesh(ellipsoid(foreR(1) * armK * 0.8, foreR(1) * armK * 0.95, foreR(1) * armK * 1.0, 32, 22), 'wrist' + S);
       const pw = d.palm;
       {
         // palm wedge: wide at the knuckles, thick toward the wrist, plus thumb-base and little-finger-side pads
         const q = (u, rx, zf, zb) => ({ y: -pw * (0.99 - 0.99 * u) + 0.004 * hsz * u, rx: rx * hsz, zf: zf * hsz, zb: zb * hsz });
         const palm = [q(0, 0.0125, 0.039, 0.037), q(0.2, 0.0145, 0.042, 0.035), q(0.45, 0.0165, 0.045, 0.032), q(0.7, 0.0175, 0.038, 0.028), q(1, 0.0150, 0.026, 0.022)];
         this._mesh(loftGeometry(palm, { seg: 28, ext0: 0.016 * hsz, ext1: 0.010 * hsz, capN: 5 }), 'wrist' + S);
-        this._mesh(ellipsoid(0.013 * hsz, 0.038 * hsz, 0.018 * hsz, 20, 14), 'wrist' + S, [-sg * 0.008 * hsz, -pw * 0.38, 0.030 * hsz], this.skin, [0.0, 0, sg * -0.25]);
+        this._mesh(ellipsoid(0.010 * hsz, 0.033 * hsz, 0.015 * hsz, 24, 16), 'wrist' + S, [-sg * 0.006 * hsz, -pw * 0.38, 0.031 * hsz], this.skin, [0.0, 0, sg * -0.2]);
         this._mesh(ellipsoid(0.010 * hsz, 0.030 * hsz, 0.011 * hsz, 16, 12), 'wrist' + S, [-sg * 0.007 * hsz, -pw * 0.45, -0.029 * hsz]);
       }
       FINGERS.forEach(([f, zo, lens, rad]) => {
         for (let k = 1; k <= 3; k++) {
           const len = lens[k - 1] * hsz;
-          const TP = [1, 0.9, 0.8, 0.66];
+          const TP = [1, 0.93, 0.85, 0.74];
           const r0 = rad * hsz * TP[k - 1];
           const r1 = rad * hsz * TP[k];
-          const geo = limbGeometry(Math.max(len - r1 * 0.5, 0.004), (t) => lerp(r0, r1, t) * (1 + 0.05 * Math.sin(Math.PI * t)), { capA: 0.8, capB: 0.9, n: 5, seg: 14 });
-          geo.scale(0.86, 1, 1);
+          const lenK = Math.max(len - (r1 + r0) * 0.25, 0.004);
+          const geo = limbGeometry(lenK, (t) => lerp(r0, r1, t) * (1 + 0.07 * Math.sin(Math.PI * t) * (k === 3 ? 0.4 : 1)), { capA: 1, capB: 1, n: 6, seg: 16 });
+          geo.scale(0.84, 1, 0.94);
           this._mesh(geo, f + S + k, null).userData.noPick = true;
+          if (k === 3) {
+            // fingertip pad and nail on the back of the finger
+            this._mesh(ellipsoid(r1 * 0.12, lenK * 0.3, r1 * 0.62, 12, 8), f + S + k, [sg * r1 * 0.7 * 0.84, -lenK * 0.7, 0]);
+          }
         }
       });
       {
