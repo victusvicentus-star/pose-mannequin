@@ -20,7 +20,7 @@ const app = {
   fingerMode: false,
   handSide: 'B',
   tab: 'pose',
-  view: { fov: 35, light: 35, shadow: true, grid: true, bg: 'dark' },
+  view: { fov: 35, light: 35, shadow: true, grid: true, dots: true, bg: 'dark' },
 };
 try {
   const l = localStorage.getItem(LANG_KEY);
@@ -85,6 +85,8 @@ function applyView() {
   sun.position.set(Math.sin(az) * 5, 6.5, Math.cos(az) * 5);
   sun.castShadow = v.shadow;
   floor.visible = v.shadow;
+  Figure.hideDots = v.dots === false;
+  for (const f of app.figs) f.setHandlesVisible(!!f._handlesOn, !!f._fingersOn, f._fingerSide || 'B');
   buildGrid();
   if (v.bg === 'clear') renderer.setClearColor(0x000000, 0);
   else renderer.setClearColor(BGS[v.bg] ?? BGS.dark, 1);
@@ -821,6 +823,7 @@ function paneView() {
     h('div', { class: 'section' },
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.shadow, onchange: (e) => { v.shadow = e.target.checked; applyView(); } }), t('shadow')),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.grid, onchange: (e) => { v.grid = e.target.checked; applyView(); } }), t('grid')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.dots !== false, onchange: (e) => { v.dots = e.target.checked; applyView(); requestRender(); } }), t('dots')),
       h('h4', {}, t('background')),
       h('div', { class: 'chips' }, ['dark', 'gray', 'light', 'white', 'clear'].map((k) => chip(t('bg_' + k), () => { v.bg = k; applyView(); renderPanel(); }, v.bg === k))),
     ),

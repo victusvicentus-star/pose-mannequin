@@ -594,7 +594,7 @@ export class Figure {
     this._fingersOn = fingers;
     this._fingerSide = side;
     for (const [name, h] of Object.entries(this.handles)) {
-      if (!on) { h.visible = false; continue; }
+      if (!on || Figure.hideDots) { h.visible = false; continue; }
       if (h.userData.finger) h.visible = fingers && (side === 'B' || name[name.length - 2] === side);
       else h.visible = !fingers || h.userData.base === 'wrist';
     }
@@ -734,3 +734,4 @@ export function buildHairMeshes(g, style, hd, mat) {
       break;
   }
 }
+Figure.hideDots = false;
