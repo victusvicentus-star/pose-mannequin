@@ -58,3 +58,4 @@ button { font-family: inherit; cursor: pointer; }
   #panel { max-height: none; border-radius: 0; border-top: 0; border-left: 1px solid var(--line); height: 100dvh; }
 }
 .fig.add:disabled { opacity: .35; }
+@media (max-width: 600px) { .brand { display: none; } }
