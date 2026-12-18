@@ -575,7 +575,10 @@ export class Figure {
         const palm = [q(0, 0.0125, 0.039, 0.037), q(0.2, 0.0145, 0.042, 0.035), q(0.45, 0.0165, 0.045, 0.032), q(0.7, 0.0175, 0.038, 0.028), q(1, 0.0150, 0.026, 0.022)];
         this._mesh(loftGeometry(palm, { seg: 28, ext0: 0.016 * hsz, ext1: 0.010 * hsz, capN: 5 }), 'wrist' + S);
         this._mesh(ellipsoid(0.010 * hsz, 0.033 * hsz, 0.015 * hsz, 24, 16), 'wrist' + S, [-sg * 0.006 * hsz, -pw * 0.38, 0.031 * hsz], this.skin, [0.0, 0, sg * -0.2]);
-        this._mesh(ellipsoid(0.010 * hsz, 0.030 * hsz, 0.011 * hsz, 16, 12), 'wrist' + S, [-sg * 0.007 * hsz, -pw * 0.45, -0.029 * hsz]);
+        // hypothenar pad on the palm side of the little-finger edge
+        this._mesh(ellipsoid(0.0095 * hsz, 0.030 * hsz, 0.012 * hsz, 20, 14), 'wrist' + S, [sg * 0.0105 * hsz, -pw * 0.4, 0.036 * hsz], this.skin, [0, 0, sg * 0.08]);
+        // ulnar styloid bump on the back of the wrist (the thickening where forearm becomes hand)
+        this._mesh(ellipsoid(0.0075 * armK, 0.008 * armK, 0.0075 * armK, 14, 10), 'wrist' + S, [sg * foreR(1) * armK * 0.62, 0.002 * s, -foreR(1) * armK * 0.55]);
       }
       FINGERS.forEach(([f, zo, lens, rad]) => {
         for (let k = 1; k <= 3; k++) {
