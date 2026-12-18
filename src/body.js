@@ -180,6 +180,11 @@ export class Figure {
     this.group.userData.figure = this;
     this.skin = new THREE.MeshStandardMaterial({ color: this.color, roughness: 0.62, metalness: 0 });
     this.hairMat = new THREE.MeshStandardMaterial({ color: this.hair.color, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide });
+    // smooth hairline: shell vertices carry aCut (negative = outside the hair), cut per pixel
+    this.hairMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCut;\nvarying float vCut;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCut = aCut;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCut;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vCut < 0.0) discard;');
+    };
     this.defs = {};
     this.j = {};
     this.meshes = [];
@@ -413,20 +418,20 @@ export class Figure {
     const { s, v, sx } = d;
     const prof = torsoProfile(p, d);
     const u = d.u;
-    const loft = (yN0, yN1, n, origin) => {
+    const loft = (yN0, yN1, n, origin, k = 1) => {
       const secs = [];
       for (let i = 0; i < n; i++) {
         const yN = lerp(yN0, yN1, i / (n - 1));
         const yAbs = yN * u;
         const pr = prof(yAbs);
-        secs.push({ y: yAbs - origin, rx: pr.rx, zf: pr.zf, zb: pr.zb });
+        secs.push({ y: yAbs - origin, rx: pr.rx * k, zf: pr.zf * k, zb: pr.zb * k });
       }
       return secs;
     };
     // torso
-    this._mesh(loftGeometry(loft(-0.14, 0.09, 6, 0), { ext0: 0.01 * s, ext1: 0.04 * v }), 'hips');
-    this._mesh(loftGeometry(loft(0.0, 0.23, 6, 0), { ext0: 0.04 * v, ext1: 0.04 * v }), 'spine');
-    this._mesh(loftGeometry(loft(0.17, 0.50, 10, d.spine), { ext0: 0.04 * v, ext1: 0.012 * v }), 'chest');
+    this._mesh(loftGeometry(loft(-0.14, 0.09, 12, 0), { ext0: 0.01 * s, ext1: 0.04 * v }), 'hips');
+    this._mesh(loftGeometry(loft(0.0, 0.23, 14, 0, 0.982), { ext0: 0.04 * v, ext1: 0.04 * v }), 'spine');
+    this._mesh(loftGeometry(loft(0.17, 0.50, 18, d.spine), { ext0: 0.04 * v, ext1: 0.012 * v }), 'chest');
     // bust / pecs
     const femSx = sx * sx;
     const bustAge = sstep(9, 17, d.age);
@@ -436,7 +441,7 @@ export class Figure {
     const pb = prof(0.31 * u);
     for (const sg of [1, -1]) {
       if (bustR > 0.003) {
-        this._mesh(ellipsoid(bustR, bustR * 0.95, bustR * 0.85), 'chest', [sg * pb.rx * 0.40, yBust, pb.zf * 0.68]);
+        this._mesh(ellipsoid(bustR * 1.12, bustR * 1.1, bustR * 0.9, 28, 20), 'chest', [sg * pb.rx * 0.40, yBust - 0.004 * v, pb.zf * 0.54]);
       }
       if (pecR > 0.003) {
         this._mesh(ellipsoid(pecR * 1.2, pecR * 0.9, pecR * 0.62), 'chest', [sg * pb.rx * 0.42, yBust + 0.012 * v, pb.zf * 0.86]);
@@ -457,36 +462,38 @@ export class Figure {
     const fatA = 1 + p.fat * 0.22;
     const fatL = 1 + p.fat * 0.3;
     const armK = p.armVol * (1 + 0.22 * mA) * fatA * lerp(1.1, 0.93, sx) * v;
-    const upperR = smoothCurve([[0, 0.050], [0.25, 0.049], [0.6, 0.043], [1, 0.036]]);
-    const foreR = smoothCurve([[0, 0.036], [0.25, 0.040], [0.7, 0.030], [1, 0.024]]);
+    const upperR = smoothCurve([[0, 0.046], [0.12, 0.052], [0.35, 0.049], [0.6, 0.042], [0.85, 0.036], [1, 0.034]]);
+    const foreR = smoothCurve([[0, 0.034], [0.18, 0.040], [0.4, 0.038], [0.75, 0.027], [1, 0.021]]);
     const legK = (1 + 0.25 * mL) * fatL * v;
-    const thighR = smoothCurve([[0, 0.088], [0.2, 0.088], [0.6, 0.072], [1, 0.055]]);
-    const shinR = smoothCurve([[0, 0.054], [0.25, 0.058], [0.7, 0.040], [1, 0.034]]);
+    const thighR = smoothCurve([[0, 0.086], [0.15, 0.090], [0.45, 0.078], [0.8, 0.060], [1, 0.052]]);
+    const shinR = smoothCurve([[0, 0.052], [0.2, 0.058], [0.38, 0.055], [0.75, 0.038], [1, 0.030]]);
     const thighK = legK * p.thigh * lerp(1, 1.08, sx);
     const calfK = legK * p.calf;
     const hsz = d.hs * s;
     for (const [S, sg] of [['L', 1], ['R', -1]]) {
       this._mesh(limbGeometry(d.clav, () => 0.028 * v, { up: false, capA: 1, capB: 1, n: 2, seg: 12 }), 'clav' + S, null, this.skin, [0, 0, sg * Math.PI / 2]);
-      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 18 }), 'shoulder' + S);
-      this._mesh(ellipsoid(upperR(1) * armK * 1.06, upperR(1) * armK * 1.06, upperR(1) * armK * 1.06), 'elbow' + S);
-      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK * 0.98, { seg: 16 }), 'elbow' + S);
-      this._mesh(ellipsoid(foreR(1) * armK * 1.08, foreR(1) * armK * 1.02, foreR(1) * armK * 1.02), 'wrist' + S);
+      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 20, n: 24 }), 'shoulder' + S);
+      this._mesh(ellipsoid(upperR(1) * armK * 1.03, upperR(1) * armK * 1.03, upperR(1) * armK * 1.03), 'elbow' + S);
+      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK, { seg: 18, n: 24 }), 'elbow' + S);
+      this._mesh(ellipsoid(foreR(1) * armK * 1.04, foreR(1) * armK * 1.0, foreR(1) * armK * 1.0), 'wrist' + S);
       const pw = d.palm;
       this._mesh(ellipsoid(0.015 * hsz, pw * 0.52, 0.042 * hsz), 'wrist' + S, [0, -pw * 0.5, 0]);
       FINGERS.forEach(([f, zo, lens, rad]) => {
         for (let k = 1; k <= 3; k++) {
           const len = lens[k - 1] * hsz;
-          const r = rad * hsz * (k === 1 ? 1 : k === 2 ? 0.93 : 0.85);
-          const geo = new THREE.CapsuleGeometry(r, Math.max(len - r * 1.2, 0.002), 3, 8);
-          this._mesh(geo, f + S + k, [0, -len / 2, 0]).userData.noPick = true;
+          const TP = [1, 0.9, 0.8, 0.66];
+          const r0 = rad * hsz * TP[k - 1];
+          const r1 = rad * hsz * TP[k];
+          const geo = limbGeometry(Math.max(len - r1 * 0.5, 0.004), (t) => lerp(r0, r1, t), { capA: 0.8, capB: 0.9, n: 3, seg: 10 });
+          this._mesh(geo, f + S + k, null).userData.noPick = true;
         }
       });
       // legs
-      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 20 }), 'hip' + S);
-      this._mesh(ellipsoid(thighR(1) * thighK * 1.07, thighR(1) * thighK * 1.06, thighR(1) * thighK * 1.06), 'knee' + S);
-      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 18 }), 'knee' + S);
+      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 22, n: 24 }), 'hip' + S);
+      this._mesh(ellipsoid(thighR(1) * thighK * 1.03, thighR(1) * thighK * 1.03, thighR(1) * thighK * 1.03), 'knee' + S);
+      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 20, n: 24 }), 'knee' + S);
       const fs = p.foot * d.thin;
-      this._mesh(ellipsoid(shinR(1) * calfK * 1.08, shinR(1) * calfK * 1.06, shinR(1) * calfK * 1.1), 'ankle' + S);
+      this._mesh(ellipsoid(shinR(1) * calfK * 1.04, shinR(1) * calfK * 1.04, shinR(1) * calfK * 1.06), 'ankle' + S);
       this._mesh(ellipsoid(0.044 * fs * s, 0.03 * s, 0.125 * fs * s, 20, 12), 'ankle' + S, [0, -0.04 * s, 0.06 * fs * s]);
       this._mesh(ellipsoid(0.04 * fs * s, 0.022 * s, 0.045 * fs * s, 14, 10), 'toe' + S, [0, -0.004 * s, 0.03 * fs * s]);
       // ground samples
@@ -639,17 +646,13 @@ function at0(fig, name, x, y, z, r) {
 // ---------- hair ----------
 // A shell that follows the head surface, cut by a tilted plane (higher hairline in front, lower at the nape).
 function hairShell(hd, scale, slope, off) {
-  const g = headGeometry(hd.rx * scale, hd.ry * scale, hd.rz * scale, 40, 56);
+  const g = headGeometry(hd.rx * scale, hd.ry * scale, hd.rz * scale, 90, 96);
   const pos = g.attributes.position;
-  const idx = g.index;
-  const keep = [];
-  for (let i = 0; i < idx.count; i += 3) {
-    const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
-    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3 / (hd.ry * scale);
-    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 / (hd.rz * scale);
-    if (cy > slope * cz + off) keep.push(a, b, c);
+  const cut = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    cut[i] = pos.getY(i) / (hd.ry * scale) - slope * (pos.getZ(i) / (hd.rz * scale)) - off;
   }
-  g.setIndex(keep);
+  g.setAttribute('aCut', new THREE.BufferAttribute(cut, 1));
   g.translate(0, hd.cy, 0);
   return g;
 }

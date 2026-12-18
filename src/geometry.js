@@ -80,7 +80,7 @@ export function headGeometry(rx, ry, rz, N = 20, segs = 28) {
 
 // Torso loft: sections [{y, rx, zf, zb}] ascending in y. Cross sections are smooth
 // ellipse-like rings with different front/back depth. Ends are rounded (poles).
-export function loftGeometry(secs, { seg = 26, ext0 = 0.04, ext1 = 0.04, capN = 4 } = {}) {
+export function loftGeometry(secs, { seg = 52, ext0 = 0.04, ext1 = 0.04, capN = 6 } = {}) {
   const rings = [];
   const first = secs[0];
   const last = secs[secs.length - 1];
