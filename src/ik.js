@@ -56,6 +56,7 @@ export function solveTwoBone(fig, limb, S, target) {
   const worldA = q2.multiply(q1);
   const pq = A.parent.getWorldQuaternion(new THREE.Quaternion());
   A.quaternion.copy(pq.invert().multiply(worldA));
+  fig.clampJoint(names[0]);
 
   fig.group.updateMatrixWorld(true);
   // keep hand / foot orientation in the world

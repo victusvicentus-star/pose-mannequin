@@ -722,6 +722,7 @@ function renderJointBox() {
         const e = f.getEuler(name);
         e[k] = v * mult;
         f.setEuler(name, e.x, e.y, e.z);
+        f.clampJoint(name);
         f.group.updateMatrixWorld(true);
         requestRender();
       },

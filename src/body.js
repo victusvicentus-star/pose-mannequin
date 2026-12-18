@@ -123,21 +123,21 @@ const L = (x, y, z) => ({ x, y, z });
 const FREE = [-180, 180];
 export const JOINT_INFO = {
   hips: { lim: null, ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1] }, free: true },
-  spine: { lim: L([-40, 30], [-45, 45], [-30, 30]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
-  chest: { lim: L([-30, 25], [-45, 45], [-25, 25]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
-  neck: { lim: L([-40, 50], [-70, 70], [-35, 35]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
-  head: { lim: L([-35, 40], [-55, 55], [-30, 30]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  spine: { lim: L([-20, 45], [-25, 25], [-22, 22]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  chest: { lim: L([-15, 30], [-35, 35], [-20, 20]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  neck: { lim: L([-45, 45], [-55, 55], [-30, 30]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  head: { lim: L([-30, 25], [-30, 30], [-18, 18]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
   clav: { lim: L([-15, 15], [-15, 15], [-12, 30]), ax: { z: ['shrug', 1, true], x: ['bend', -1] } },
-  shoulder: { lim: null, free: true, ax: { x: ['bend', -1], z: ['side', 1, true], y: ['twist', 1, true] } },
+  shoulder: { lim: L([-175, 65], [-90, 90], [-45, 175]), swing: { out: 175, in: 45, fwd: 175, back: 62, twist: 90 }, ax: { x: ['bend', -1], z: ['side', 1, true], y: ['twist', 1, true] } },
   elbow: { lim: L([-152, 3], [-90, 90], [-3, 3]), ax: { x: ['bend', -1], y: ['twist', 1, true] } },
   wrist: { lim: L([-30, 30], [-12, 12], [-75, 70]), ax: { z: ['bend', -1, true], x: ['side', 1] } },
-  hip: { lim: null, free: true, ax: { x: ['bend', -1], z: ['side', 1, true], y: ['twist', 1, true] } },
-  knee: { lim: L([-3, 145], [-6, 6], [-3, 3]), ax: { x: ['bend', 1] } },
-  ankle: { lim: L([-40, 50], [-30, 30], [-25, 25]), ax: { x: ['bend', 1], z: ['side', 1, true], y: ['twist', 1, true] } },
+  hip: { lim: L([-125, 20], [-45, 45], [-35, 50]), swing: { out: 50, in: 32, fwd: 125, back: 22, twist: 42 }, ax: { x: ['bend', -1], z: ['side', 1, true], y: ['twist', 1, true] } },
+  knee: { lim: L([-3, 145], [-10, 10], [-3, 3]), ax: { x: ['bend', 1] } },
+  ankle: { lim: L([-20, 50], [-20, 20], [-20, 15]), ax: { x: ['bend', 1], z: ['side', 1, true], y: ['twist', 1, true] } },
   toe: { lim: L([-60, 30], [-3, 3], [-3, 3]), ax: { x: ['bend', 1] } },
-  f1: { lim: L([-25, 25], [-8, 8], [-100, 25]), ax: { z: ['curl', -1, true], x: ['spread', 1] } },
-  f2: { lim: L([-3, 3], [-3, 3], [-115, 3]), ax: { z: ['curl', -1, true] } },
-  f3: { lim: L([-3, 3], [-3, 3], [-85, 3]), ax: { z: ['curl', -1, true] } },
+  f1: { lim: L([-20, 20], [-5, 5], [-95, 25]), ax: { z: ['curl', -1, true], x: ['spread', 1] } },
+  f2: { lim: L([-3, 3], [-3, 3], [-110, 0]), ax: { z: ['curl', -1, true] } },
+  f3: { lim: L([-3, 3], [-3, 3], [-85, 5]), ax: { z: ['curl', -1, true] } },
   t1: { lim: L([-45, 45], [-30, 30], [-70, 30]), ax: { z: ['curl', -1, true], x: ['spread', 1], y: ['twist', 1, true] } },
   t2: { lim: L([-20, 20], [-10, 10], [-70, 15]), ax: { z: ['curl', -1, true] } },
   t3: { lim: L([-5, 5], [-5, 5], [-85, 10]), ax: { z: ['curl', -1, true] } },
@@ -282,6 +282,7 @@ export class Figure {
   clampJoint(name) {
     const def = this.defs[name];
     const info = JOINT_INFO[def.base];
+    if (info && info.swing) { this._clampSwing(name, info.swing, def.side < 0 ? -1 : 1); return; }
     if (!info || !info.lim) return;
     const q = this.j[name].quaternion;
     _e.setFromQuaternion(q, EULER_ORDER);
@@ -290,6 +291,35 @@ export class Figure {
       _e[k] = clamp(_e[k], r[0] * D2R, r[1] * D2R);
     }
     q.setFromEuler(_e);
+  }
+  // ball joints (shoulder, hip): limit the swing of the limb direction (different reach per direction) and the twist about the bone
+  _clampSwing(name, lim, sg) {
+    const q = this.j[name].quaternion;
+    const D = new THREE.Vector3(0, -1, 0);
+    const d = D.clone().applyQuaternion(q);
+    const out = d.x * sg;
+    const fwd = d.z;
+    let theta = Math.acos(clamp(-d.y, -1, 1));
+    const phi = Math.atan2(fwd, out);
+    const ca = Math.cos(phi), sa = Math.sin(phi);
+    const A1 = (ca >= 0 ? lim.out : lim.in) * D2R;
+    const A2 = (sa >= 0 ? lim.fwd : lim.back) * D2R;
+    const tmax = 1 / Math.sqrt((ca / A1) ** 2 + (sa / A2) ** 2);
+    const q0 = new THREE.Quaternion().setFromUnitVectors(D, d);
+    const qt = q0.clone().invert().multiply(q);
+    if (qt.w < 0) { qt.x = -qt.x; qt.y = -qt.y; qt.z = -qt.z; qt.w = -qt.w; }
+    let tau = 2 * Math.atan2(qt.y, qt.w);
+    const tm = lim.twist * D2R;
+    const needTwist = Math.abs(tau) > tm;
+    if (needTwist) tau = clamp(tau, -tm, tm);
+    const overhead = theta >= 150 * D2R && lim.out >= 170; // arms raised overhead can point any way
+    if ((theta <= tmax || overhead) && !needTwist) return;
+    if (theta > tmax && !overhead) {
+      theta = tmax;
+      d.set(Math.sin(theta) * ca * sg, -Math.cos(theta), Math.sin(theta) * sa);
+    }
+    const qs = new THREE.Quaternion().setFromUnitVectors(D, d);
+    q.copy(qs.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), tau)));
   }
   // pose definition: {shoulder:{x,y,z}, shoulderL:{...}} degrees; sided keys without suffix are mirrored
   applyPoseDef(def, keepFingers = false) {
@@ -447,6 +477,11 @@ export class Figure {
         this._mesh(ellipsoid(pecR * 1.2, pecR * 0.9, pecR * 0.62), 'chest', [sg * pb.rx * 0.42, yBust + 0.012 * v, pb.zf * 0.86]);
       }
     }
+    // trapezius: slope from the neck to the shoulders
+    for (const sg of [1, -1]) {
+      const m = this._mesh(ellipsoid(0.075 * v, 0.03 * v, 0.05 * v, 20, 12), 'chest', [sg * 0.085 * v, 0.455 * u - d.spine - 0.012 * v, -0.012 * v]);
+      m.rotation.z = -sg * 0.3;
+    }
     // neck + head
     const neckR = lerp(0.064, 0.052, sx) * (1 + 0.1 * (p.muscleBack + (1 - sx) * 0.12)) * v * (0.85 + 0.15 * d.hk);
     const nl = d.neck;
@@ -516,9 +551,15 @@ export class Figure {
         this._mesh(ellipsoid(rk * 0.45, rk * 0.55, rk * 0.3, 16, 12), 'knee' + S, [0, 0.004 * s, rk * 0.82]);
       }
       const fs = p.foot * d.thin;
-      this._mesh(ellipsoid(0.034 * fs * s, 0.04 * s, 0.065 * s, 16, 12), 'ankle' + S, [0, -0.032 * s, 0.035 * s]);
       this._mesh(ellipsoid(shinR(1) * calfK * 1.04, shinR(1) * calfK * 1.04, shinR(1) * calfK * 1.06), 'ankle' + S);
-      this._mesh(ellipsoid(0.044 * fs * s, 0.03 * s, 0.125 * fs * s, 20, 12), 'ankle' + S, [0, -0.04 * s, 0.06 * fs * s]);
+      {
+        // foot: heel, raised arch, instep, ball (lofted along its length, then laid along +z)
+        const fz = (z, w, below, above) => ({ y: z * fs * s, rx: w * fs * s, zf: below * s, zb: above * s });
+        const foot = [fz(-0.066, 0.026, 0.032, 0.030), fz(-0.05, 0.034, 0.036, 0.036), fz(-0.02, 0.037, 0.030, 0.044), fz(0.02, 0.040, 0.026, 0.044), fz(0.06, 0.046, 0.030, 0.036), fz(0.10, 0.050, 0.033, 0.030), fz(0.135, 0.046, 0.030, 0.024)];
+        const fg = loftGeometry(foot, { seg: 28, ext0: 0.012 * s, ext1: 0.012 * s, capN: 4 });
+        fg.rotateX(Math.PI / 2);
+        this._mesh(fg, 'ankle' + S, [0, -0.038 * s, 0]);
+      }
       this._mesh(ellipsoid(0.04 * fs * s, 0.022 * s, 0.045 * fs * s, 14, 10), 'toe' + S, [0, -0.004 * s, 0.03 * fs * s]);
       // ground samples
       const at = (name, x, y, z, r) => this.samples.push({ obj: this.j[name], off: new THREE.Vector3(x, y, z), r });
