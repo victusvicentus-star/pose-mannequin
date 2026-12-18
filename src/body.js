@@ -459,7 +459,7 @@ export class Figure {
       return secs;
     };
     // torso
-    this._mesh(loftGeometry(loft(-0.14, 0.09, 12, 0), { ext0: 0.01 * s, ext1: 0.04 * v }), 'hips');
+    this._mesh(loftGeometry(loft(-0.14, 0.09, 12, 0), { ext0: 0.045 * v, ext1: 0.04 * v, capN: 8 }), 'hips');
     this._mesh(loftGeometry(loft(0.0, 0.23, 14, 0, 0.982), { ext0: 0.04 * v, ext1: 0.04 * v }), 'spine');
     // the ribcage leans back a little when standing (Simblet, The Torso)
     this._mesh(loftGeometry(loft(0.17, 0.50, 18, d.spine), { ext0: 0.04 * v, ext1: 0.012 * v }), 'chest').rotation.x = -0.05;
@@ -486,7 +486,7 @@ export class Figure {
     // neck + head
     const neckR = lerp(0.064, 0.052, sx) * (1 + 0.1 * (p.muscleBack + (1 - sx) * 0.12)) * v * (0.85 + 0.15 * d.hk);
     const nl = d.neck;
-    this._mesh(limbGeometry(nl + 0.045 * v, (t) => lerp(neckR, neckR * 0.9, t), { up: true, capA: 0.3, capB: 0.2, seg: 16 }), 'neck', [0, -0.045 * v, 0]);
+    this._mesh(limbGeometry(nl + 0.045 * v, (t) => neckR * (0.9 + 0.12 * (1 - t) + 0.2 * Math.max(0, 1 - t / 0.3) ** 2), { up: true, capA: 0.3, capB: 0.2, seg: 16 }), 'neck', [0, -0.045 * v, 0]);
     const hd = d.head;
     this._mesh(headGeometry(hd.rx, hd.ry, hd.rz), 'head', [0, hd.cy, 0]);
     this.markerMesh = this._mesh(ellipsoid(0.011 * d.hk * s, 0.02 * d.hk * s, 0.016 * d.hk * s, 12, 8), 'head', [0, hd.cy - 0.012 * d.hk * s, hd.rz * 0.97]);
@@ -515,10 +515,10 @@ export class Figure {
     const shinMod = (t, c, sx2) => 1 + 0.2 * G(t, 0.26, 0.15) * pos0(-c) - 0.05 * G(t, 0.3, 0.2) * pos0(c) - 0.1 * sstep(0.6, 1, t) * Math.abs(sx2) - 0.07 * sstep(0.7, 1, t) * pos0(-c);
     for (const [S, sg] of [['L', 1], ['R', -1]]) {
       this._mesh(limbGeometry(d.clav, () => 0.028 * v, { up: false, capA: 1, capB: 1, n: 2, seg: 12 }), 'clav' + S, null, this.skin, [0, 0, sg * Math.PI / 2]);
-      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 24, n: 28, mod: upperMod }), 'shoulder' + S);
-      this._mesh(ellipsoid(upperR(1) * armK * 1.03, upperR(1) * armK * 1.03, upperR(1) * armK * 1.03), 'elbow' + S);
-      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK, { seg: 22, n: 28, mod: foreMod }), 'elbow' + S);
-      this._mesh(ellipsoid(foreR(1) * armK * 1.04, foreR(1) * armK * 1.0, foreR(1) * armK * 1.0), 'wrist' + S);
+      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 44, n: 28, mod: upperMod }), 'shoulder' + S);
+      this._mesh(ellipsoid(upperR(1) * armK * 0.97, upperR(1) * armK * 0.97, upperR(1) * armK * 0.97, 48, 32), 'elbow' + S);
+      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK, { seg: 44, n: 28, mod: foreMod }), 'elbow' + S);
+      this._mesh(ellipsoid(foreR(1) * armK * 0.86, foreR(1) * armK * 1.0, foreR(1) * armK * 1.08, 32, 22), 'wrist' + S);
       const pw = d.palm;
       {
         // palm wedge: wide at the knuckles, thick toward the wrist, plus thumb-base and little-finger-side pads
@@ -544,24 +544,34 @@ export class Figure {
         this._mesh(ellipsoid(re * 0.5, re * 0.6, re * 0.42, 14, 10), 'elbow' + S, [0, 0.004 * s, -re * 0.82]);
       }
       // legs
-      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 26, n: 28, mod: thighMod }), 'hip' + S);
-      this._mesh(ellipsoid(thighR(1) * thighK * 1.03, thighR(1) * thighK * 1.03, thighR(1) * thighK * 1.03), 'knee' + S);
-      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 24, n: 28, mod: shinMod }), 'knee' + S);
+      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 48, n: 28, mod: thighMod }), 'hip' + S);
+      this._mesh(ellipsoid(thighR(1) * thighK * 0.97, thighR(1) * thighK * 0.97, thighR(1) * thighK * 0.97, 48, 32), 'knee' + S);
+      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 44, n: 28, mod: shinMod }), 'knee' + S);
       {
         const rk = thighR(1) * thighK;
         this._mesh(ellipsoid(rk * 0.45, rk * 0.55, rk * 0.3, 16, 12), 'knee' + S, [0, 0.004 * s, rk * 0.82]);
       }
       const fs = p.foot * d.thin;
-      this._mesh(ellipsoid(shinR(1) * calfK * 1.04, shinR(1) * calfK * 1.04, shinR(1) * calfK * 1.06), 'ankle' + S);
+      this._mesh(ellipsoid(shinR(1) * calfK * 0.9, shinR(1) * calfK * 1.0, shinR(1) * calfK * 0.96, 32, 22), 'ankle' + S);
       {
         // foot: heel, raised arch, instep, ball (lofted along its length, then laid along +z)
         const fz = (z, w, below, above) => ({ y: z * fs * s, rx: w * fs * s, zf: below * s, zb: above * s });
-        const foot = [fz(-0.066, 0.026, 0.032, 0.030), fz(-0.05, 0.034, 0.036, 0.036), fz(-0.02, 0.037, 0.030, 0.044), fz(0.02, 0.040, 0.026, 0.044), fz(0.06, 0.046, 0.030, 0.036), fz(0.10, 0.050, 0.033, 0.030), fz(0.135, 0.046, 0.030, 0.024)];
-        const fg = loftGeometry(foot, { seg: 28, ext0: 0.012 * s, ext1: 0.012 * s, capN: 4 });
+        const foot = [fz(-0.066, 0.026, 0.032, 0.030), fz(-0.05, 0.034, 0.036, 0.036), fz(-0.02, 0.037, 0.030, 0.044), fz(0.02, 0.040, 0.026, 0.044), fz(0.06, 0.046, 0.030, 0.036), fz(0.10, 0.050, 0.033, 0.030), fz(0.122, 0.047, 0.029, 0.024), fz(0.142, 0.039, 0.022, 0.016)];
+        const fg = loftGeometry(foot, { seg: 28, ext0: 0.012 * s, ext1: 0.018 * s, capN: 5 });
         fg.rotateX(Math.PI / 2);
         this._mesh(fg, 'ankle' + S, [0, -0.038 * s, 0]);
       }
-      this._mesh(ellipsoid(0.04 * fs * s, 0.022 * s, 0.045 * fs * s, 14, 10), 'toe' + S, [0, -0.004 * s, 0.03 * fs * s]);
+      {
+        // five toes: big toe on the inner side, then 2nd..5th shorter and thinner
+        const TOES = [[-0.030, 0.040, 0.0105], [-0.0125, 0.038, 0.0078], [0.003, 0.033, 0.0070], [0.0165, 0.029, 0.0064], [0.029, 0.024, 0.0060]];
+        for (const [tx, tl, tr] of TOES) {
+          const r = tr * 1.2 * fs * s, len = tl * 1.35 * fs * s;
+          const tg = limbGeometry(len, (t) => lerp(r, r * 0.82, t) * (1 + 0.06 * Math.sin(Math.PI * t)), { capA: 0.8, capB: 0.95, n: 5, seg: 12 });
+          tg.scale(1, 0.82, 1);
+          tg.rotateX(-Math.PI / 2);
+          this._mesh(tg, 'toe' + S, [sg * tx * fs * s, -0.0125 * s, -0.012 * fs * s]).userData.noPick = true;
+        }
+      }
       // ground samples
       const at = (name, x, y, z, r) => this.samples.push({ obj: this.j[name], off: new THREE.Vector3(x, y, z), r });
       at('ankle' + S, 0, -0.07 * s, 0.06 * s, 0.0);
