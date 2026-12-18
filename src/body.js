@@ -1,0 +1,736 @@
+import * as THREE from 'three';
+import { lerp, clamp, sstep, smoothCurve, limbGeometry, ellipsoid, headGeometry, loftGeometry } from './geometry.js';
+
+const D2R = Math.PI / 180;
+export const EULER_ORDER = 'XZY';
+
+export const DEFAULT_PARAMS = {
+  sex: 0.5, age: 28,
+  height: 1, head: 1, neck: 1, shoulders: 1, chest: 1, bust: 1, waist: 1, belly: 0,
+  hips: 1, glutes: 1, torso: 1, armLen: 1, legLen: 1, armVol: 1, thigh: 1, calf: 1,
+  hand: 1, foot: 1, muscleChest: 0, muscleBack: 0, muscleArms: 0, muscleLegs: 0, fat: 0,
+};
+
+export const SKIN_COLORS = [0xe6dccf, 0xc9d6e4, 0xe8c8d0, 0xc9e2d0, 0xe9dcb4];
+
+// ---------- age / proportion model ----------
+const AGE_KEYS = [2, 5, 8, 12, 16, 20, 30, 60, 90];
+const interp = (vals, age) => {
+  if (age <= AGE_KEYS[0]) return vals[0];
+  for (let i = 0; i < AGE_KEYS.length - 1; i++) {
+    if (age <= AGE_KEYS[i + 1]) {
+      const t = (age - AGE_KEYS[i]) / (AGE_KEYS[i + 1] - AGE_KEYS[i]);
+      return lerp(vals[i], vals[i + 1], t);
+    }
+  }
+  return vals[vals.length - 1];
+};
+const H_M = [0.87, 1.10, 1.28, 1.50, 1.72, 1.77, 1.77, 1.74, 1.70];
+const H_F = [0.86, 1.09, 1.28, 1.52, 1.62, 1.64, 1.64, 1.60, 1.55];
+const HEAD_ABS = [0.175, 0.19, 0.20, 0.205, 0.212, 0.22, 0.22, 0.22, 0.22];
+const LEG_K = [0.78, 0.86, 0.91, 0.95, 0.99, 1, 1, 1, 0.98];
+const TORSO_K = [1.12, 1.08, 1.05, 1.02, 1, 1, 1, 1, 0.98];
+const ARM_K = [0.82, 0.88, 0.92, 0.96, 0.99, 1, 1, 1, 0.98];
+const THIN_K = [0.74, 0.78, 0.82, 0.88, 0.96, 1, 1, 1, 0.98];
+
+export function computeDims(p) {
+  const age = p.age;
+  const dimo = sstep(9, 17, age);
+  const sx = lerp(0.5, p.sex, dimo);
+  const Hbase = lerp(interp(H_M, age), interp(H_F, age), p.sex);
+  const H = Hbase * p.height;
+  const lk = interp(LEG_K, age) * p.legLen;
+  const tk = interp(TORSO_K, age) * p.torso;
+  const hk = (interp(HEAD_ABS, age) / 0.22) * p.head;
+  const ak = interp(ARM_K, age) * p.armLen;
+  const hs = interp(ARM_K, age) * p.hand;
+  const raw = {
+    footH: 0.07, shin: 0.42 * lk, thigh: 0.42 * lk, hipDrop: 0.04,
+    spine: 0.19 * tk, chest: 0.29 * tk, neck: 0.07 * p.neck, headUp: 0.19 * hk,
+  };
+  const rawH = raw.footH + raw.shin + raw.thigh + raw.hipDrop + raw.spine + raw.chest + raw.neck + raw.headUp;
+  const s = H / rawH;
+  const thin = interp(THIN_K, age);
+  const d = {
+    s, H, sx, dimo, age, tk, hk, hs, thin,
+    v: s * thin,
+    footH: raw.footH * s, shin: raw.shin * s, thigh: raw.thigh * s, hipDrop: raw.hipDrop * s,
+    spine: raw.spine * s, chest: raw.chest * s, neck: raw.neck * s,
+    upperArm: 0.30 * ak * s, forearm: 0.26 * ak * s, palm: 0.095 * hs * s,
+    clav: 0.115 * p.shoulders * lerp(1.08, 0.94, sx) * s,
+    hipW: 0.098 * lerp(0.97, 1.05, sx) * s,
+    shoulderY: 0.26 * tk * s,
+    u: s * tk, // torso unit (adult torso key y -> meters)
+  };
+  d.root = d.footH + d.shin + d.thigh + d.hipDrop;
+  d.head = {
+    rx: 0.076 * hk * s * lerp(1.03, 0.97, sx), ry: 0.11 * hk * s, rz: 0.092 * hk * s,
+    cy: 0.08 * hk * s,
+  };
+  return d;
+}
+
+// Torso profile: keys at adult-scale meters measured from the pelvis joint.
+const KEY_Y = [-0.14, -0.08, -0.02, 0.06, 0.12, 0.20, 0.30, 0.40, 0.455, 0.50];
+const RX_M = [0.098, 0.142, 0.150, 0.138, 0.126, 0.130, 0.150, 0.165, 0.112, 0.052];
+const RX_F = [0.100, 0.155, 0.168, 0.145, 0.112, 0.118, 0.140, 0.150, 0.102, 0.050];
+const ZF_M = [0.070, 0.084, 0.086, 0.082, 0.080, 0.085, 0.095, 0.105, 0.080, 0.062];
+const ZF_F = [0.070, 0.088, 0.090, 0.082, 0.075, 0.078, 0.092, 0.098, 0.076, 0.058];
+const ZB_M = [0.074, 0.090, 0.094, 0.085, 0.078, 0.080, 0.088, 0.092, 0.074, 0.058];
+const ZB_F = [0.078, 0.100, 0.108, 0.092, 0.076, 0.078, 0.086, 0.088, 0.070, 0.054];
+const W_HIPS = [0.8, 1, 1, 0.4, 0, 0, 0, 0, 0, 0];
+const W_GLUT = [0.5, 1, 0.8, 0.2, 0, 0, 0, 0, 0, 0];
+const W_WAIST = [0, 0, 0.2, 0.8, 1, 0.8, 0.2, 0, 0, 0];
+const W_BELLY = [0, 0, 0.4, 0.8, 1, 0.7, 0.1, 0, 0, 0];
+const W_CHEST = [0, 0, 0, 0, 0, 0.3, 0.8, 1, 0.6, 0.2];
+const W_BACK = [0, 0, 0, 0, 0, 0, 0.3, 1, 0.4, 0];
+const W_PEC = [0, 0, 0, 0, 0, 0, 0.6, 1, 0.3, 0];
+const W_FAT = [0.18, 0.35, 0.35, 0.35, 0.45, 0.3, 0.2, 0.15, 0.1, 0.05];
+
+export function torsoProfile(p, d) {
+  const ys = KEY_Y;
+  const mb = p.muscleBack + (1 - d.sx) * 0.12;
+  const mc = p.muscleChest + (1 - d.sx) * 0.12;
+  const rx = [], zf = [], zb = [];
+  for (let i = 0; i < ys.length; i++) {
+    let x = lerp(RX_M[i], RX_F[i], d.sx);
+    let f = lerp(ZF_M[i], ZF_F[i], d.sx);
+    let b = lerp(ZB_M[i], ZB_F[i], d.sx);
+    x *= 1 + (p.hips - 1) * W_HIPS[i];
+    f *= 1 + (p.hips - 1) * W_HIPS[i] * 0.5;
+    b *= 1 + (p.hips - 1) * W_HIPS[i] * 0.5;
+    b *= 1 + (p.glutes - 1) * W_GLUT[i];
+    const w = 1 + (p.waist - 1) * W_WAIST[i];
+    x *= w; f *= w; b *= w;
+    f += p.belly * 0.06 * W_BELLY[i];
+    const c = 1 + (p.chest - 1) * W_CHEST[i];
+    x *= c; f *= c; b *= c;
+    x += 0.018 * mb * W_BACK[i];
+    f += 0.018 * mc * W_PEC[i];
+    const fat = 1 + p.fat * W_FAT[i];
+    x *= fat; f *= fat; b *= fat;
+    rx.push([ys[i], x]); zf.push([ys[i], f]); zb.push([ys[i], b]);
+  }
+  const cx = smoothCurve(rx), cf = smoothCurve(zf), cb = smoothCurve(zb);
+  return (yAbs) => {
+    const yn = yAbs / d.u;
+    return { rx: cx(yn) * d.v, zf: cf(yn) * d.v, zb: cb(yn) * d.v };
+  };
+}
+
+// ---------- joint metadata (values for the LEFT side) ----------
+const L = (x, y, z) => ({ x, y, z });
+const FREE = [-180, 180];
+export const JOINT_INFO = {
+  hips: { lim: null, ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1] }, free: true },
+  spine: { lim: L([-40, 30], [-45, 45], [-30, 30]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  chest: { lim: L([-30, 25], [-45, 45], [-25, 25]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  neck: { lim: L([-40, 50], [-70, 70], [-35, 35]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  head: { lim: L([-35, 40], [-55, 55], [-30, 30]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  clav: { lim: L([-15, 15], [-15, 15], [-12, 30]), ax: { z: ['shrug', 1, true], x: ['bend', -1] } },
+  shoulder: { lim: null, free: true, ax: { x: ['bend', -1], z: ['side', 1, true], y: ['twist', 1, true] } },
+  elbow: { lim: L([-152, 3], [-90, 90], [-3, 3]), ax: { x: ['bend', -1], y: ['twist', 1, true] } },
+  wrist: { lim: L([-30, 30], [-12, 12], [-75, 70]), ax: { z: ['bend', -1, true], x: ['side', 1] } },
+  hip: { lim: null, free: true, ax: { x: ['bend', -1], z: ['side', 1, true], y: ['twist', 1, true] } },
+  knee: { lim: L([-3, 145], [-6, 6], [-3, 3]), ax: { x: ['bend', 1] } },
+  ankle: { lim: L([-40, 50], [-30, 30], [-25, 25]), ax: { x: ['bend', 1], z: ['side', 1, true], y: ['twist', 1, true] } },
+  toe: { lim: L([-60, 30], [-3, 3], [-3, 3]), ax: { x: ['bend', 1] } },
+  f1: { lim: L([-25, 25], [-8, 8], [-100, 25]), ax: { z: ['curl', -1, true], x: ['spread', 1] } },
+  f2: { lim: L([-3, 3], [-3, 3], [-115, 3]), ax: { z: ['curl', -1, true] } },
+  f3: { lim: L([-3, 3], [-3, 3], [-85, 3]), ax: { z: ['curl', -1, true] } },
+  t1: { lim: L([-45, 45], [-30, 30], [-70, 30]), ax: { z: ['curl', -1, true], x: ['spread', 1], y: ['twist', 1, true] } },
+  t2: { lim: L([-20, 20], [-10, 10], [-70, 15]), ax: { z: ['curl', -1, true] } },
+  t3: { lim: L([-5, 5], [-5, 5], [-85, 10]), ax: { z: ['curl', -1, true] } },
+};
+// which handles use which interaction
+export const HINGE_AXIS = { elbow: [1, 0, 0], knee: [1, 0, 0], f1: [0, 0, 1], f2: [0, 0, 1], f3: [0, 0, 1], t1: [0, 0, 1], t2: [0, 0, 1], t3: [0, 0, 1], toe: [1, 0, 0] };
+
+const FINGERS = [
+  // name, z offset in palm, [len1, len2, len3], radius
+  ['thumb', 0.032, [0.043, 0.031, 0.026], 0.0115],
+  ['index', 0.030, [0.040, 0.024, 0.019], 0.0098],
+  ['middle', 0.010, [0.044, 0.027, 0.020], 0.0100],
+  ['ring', -0.011, [0.041, 0.025, 0.019], 0.0092],
+  ['pinky', -0.030, [0.033, 0.019, 0.017], 0.0082],
+];
+
+export function limitRange(base, axis, side) {
+  const info = JOINT_INFO[base];
+  if (!info || !info.lim) return FREE;
+  const r = info.lim[axis];
+  if (!r) return FREE;
+  if (side >= 0 || axis === 'x') return r;
+  return [-r[1], -r[0]];
+}
+
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _e = new THREE.Euler(0, 0, 0, EULER_ORDER);
+const _v = new THREE.Vector3();
+
+export class Figure {
+  constructor(state = {}) {
+    this.id = state.id || Math.random().toString(36).slice(2, 8);
+    this.name = state.name || '';
+    this.params = { ...DEFAULT_PARAMS, ...(state.params || {}) };
+    this.color = state.color ?? SKIN_COLORS[0];
+    this.hair = { style: 'short', color: 0x3a2a20, ...(state.hair || {}) };
+    this.marker = state.marker !== false;
+    this.group = new THREE.Group();
+    this.group.userData.figure = this;
+    this.skin = new THREE.MeshStandardMaterial({ color: this.color, roughness: 0.62, metalness: 0 });
+    this.hairMat = new THREE.MeshStandardMaterial({ color: this.hair.color, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide });
+    this.defs = {};
+    this.j = {};
+    this.meshes = [];
+    this.handles = {};
+    this.samples = [];
+    this._buildSkeleton();
+    this.rebuild();
+    this.resetPose();
+    if (state.joints) this.setJoints(state.joints);
+    if (state.pos) this.group.position.fromArray(state.pos);
+    if (state.rotY) this.group.rotation.y = state.rotY;
+    this.group.updateMatrixWorld(true);
+  }
+
+  // ----- skeleton -----
+  _add(name, parent, base, side, off, rest) {
+    const holder = new THREE.Group();
+    const joint = new THREE.Group();
+    holder.add(joint);
+    (parent ? this.j[parent] : this.group).add(holder);
+    if (rest) holder.rotation.set(rest[0], side < 0 ? -rest[1] : rest[1], side < 0 ? -rest[2] : rest[2]);
+    this.defs[name] = { name, base, side, parent, holder, joint, off };
+    this.j[name] = joint;
+  }
+
+  _buildSkeleton() {
+    const A = (n, par, base, side, off, rest) => this._add(n, par, base, side, off, rest);
+    A('hips', null, 'hips', 0, (d) => [0, d.root, 0]);
+    A('spine', 'hips', 'spine', 0, () => [0, 0, 0]);
+    A('chest', 'spine', 'chest', 0, (d) => [0, d.spine, 0]);
+    A('neck', 'chest', 'neck', 0, (d) => [0, d.chest, 0]);
+    A('head', 'neck', 'head', 0, (d) => [0, d.neck, 0]);
+    for (const [S, sg] of [['L', 1], ['R', -1]]) {
+      A('clav' + S, 'chest', 'clav', sg, (d) => [sg * 0.03 * d.s, d.shoulderY, 0.01 * d.s]);
+      A('shoulder' + S, 'clav' + S, 'shoulder', sg, (d) => [sg * d.clav, 0, -0.01 * d.s]);
+      A('elbow' + S, 'shoulder' + S, 'elbow', sg, (d) => [0, -d.upperArm, 0]);
+      A('wrist' + S, 'elbow' + S, 'wrist', sg, (d) => [0, -d.forearm, 0]);
+      A('hip' + S, 'hips', 'hip', sg, (d) => [sg * d.hipW, -d.hipDrop, 0]);
+      A('knee' + S, 'hip' + S, 'knee', sg, (d) => [0, -d.thigh, 0]);
+      A('ankle' + S, 'knee' + S, 'ankle', sg, (d) => [0, -d.shin, 0]);
+      A('toe' + S, 'ankle' + S, 'toe', sg, (d) => [0, -0.045 * d.s, 0.14 * d.s]);
+      FINGERS.forEach(([f, zo, lens], fi) => {
+        const isT = f === 'thumb';
+        const k = (n) => (isT ? 't' : 'f') + n;
+        A(f + S + '1', 'wrist' + S, k(1), sg,
+          (d) => (isT ? [-sg * 0.012 * d.hs * d.s, -0.035 * d.hs * d.s, zo * d.hs * d.s] : [0, -d.palm, zo * d.hs * d.s]),
+          isT ? [-0.5, 0, -0.35] : null);
+        A(f + S + '2', f + S + '1', k(2), sg, (d) => [0, -lens[0] * d.hs * d.s, 0]);
+        A(f + S + '3', f + S + '2', k(3), sg, (d) => [0, -lens[1] * d.hs * d.s, 0]);
+      });
+    }
+    this.jointNames = Object.keys(this.defs);
+  }
+
+  layout() {
+    const d = this.d;
+    for (const n of this.jointNames) {
+      const def = this.defs[n];
+      const o = def.off(d);
+      def.holder.position.set(o[0], o[1], o[2]);
+    }
+    this.updateHandlePositions();
+  }
+
+  // ----- pose -----
+  resetPose() {
+    for (const n of this.jointNames) this.j[n].quaternion.identity();
+    this.group.updateMatrixWorld(true);
+  }
+  getJoints() {
+    const out = {};
+    for (const n of this.jointNames) {
+      const q = this.j[n].quaternion;
+      if (Math.abs(q.x) + Math.abs(q.y) + Math.abs(q.z) > 1e-4) {
+        out[n] = [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 10000) / 10000);
+      }
+    }
+    return out;
+  }
+  setJoints(obj) {
+    for (const n of this.jointNames) {
+      const a = obj[n];
+      if (a) this.j[n].quaternion.set(a[0], a[1], a[2], a[3]).normalize();
+      else this.j[n].quaternion.identity();
+    }
+    this.group.updateMatrixWorld(true);
+  }
+  setEuler(name, x, y, z) {
+    this.j[name].quaternion.setFromEuler(_e.set(x * D2R, y * D2R, z * D2R, EULER_ORDER));
+  }
+  getEuler(name) {
+    _e.setFromQuaternion(this.j[name].quaternion, EULER_ORDER);
+    return { x: _e.x / D2R, y: _e.y / D2R, z: _e.z / D2R };
+  }
+  clampJoint(name) {
+    const def = this.defs[name];
+    const info = JOINT_INFO[def.base];
+    if (!info || !info.lim) return;
+    const q = this.j[name].quaternion;
+    _e.setFromQuaternion(q, EULER_ORDER);
+    for (const k of ['x', 'y', 'z']) {
+      const r = limitRange(def.base, k, def.side);
+      _e[k] = clamp(_e[k], r[0] * D2R, r[1] * D2R);
+    }
+    q.setFromEuler(_e);
+  }
+  // pose definition: {shoulder:{x,y,z}, shoulderL:{...}} degrees; sided keys without suffix are mirrored
+  applyPoseDef(def, keepFingers = false) {
+    for (const n of this.jointNames) {
+      if (keepFingers && /(thumb|index|middle|ring|pinky)/.test(n)) continue;
+      this.j[n].quaternion.identity();
+    }
+    for (const [key, v] of Object.entries(def)) {
+      if (key === 'rootY' || key === 'rotY' || key === 'hands' || key === 'handL' || key === 'handR') continue;
+      const e = { x: v.x || 0, y: v.y || 0, z: v.z || 0 };
+      if (this.defs[key]) {
+        const sg = this.defs[key].side < 0 ? -1 : 1;
+        this.setEuler(key, e.x, e.y * sg, e.z * sg);
+      } else if (this.defs[key + 'L']) {
+        this.setEuler(key + 'L', e.x, e.y, e.z);
+        this.setEuler(key + 'R', e.x, -e.y, -e.z);
+      }
+    }
+    this.group.updateMatrixWorld(true);
+  }
+  setHand(side, preset) {
+    const S = side;
+    const sg = S === 'L' ? 1 : -1;
+    const fingers = ['index', 'middle', 'ring', 'pinky'];
+    const W = { index: 1, middle: 0.3, ring: -0.4, pinky: -1 };
+    fingers.forEach((f) => {
+      const c = preset[f] || [0, 0, 0];
+      const spread = (preset.spread || 0) * W[f];
+      this.setEuler(f + S + '1', -spread, 0, -sg * c[0]);
+      this.setEuler(f + S + '2', 0, 0, -sg * c[1]);
+      this.setEuler(f + S + '3', 0, 0, -sg * c[2]);
+    });
+    const t = preset.thumb || [0, 0, 0];
+    this.setEuler('thumb' + S + '1', -(preset.thumbSpread || 0), 0, -sg * t[0]);
+    this.setEuler('thumb' + S + '2', 0, 0, -sg * t[1]);
+    this.setEuler('thumb' + S + '3', 0, 0, -sg * t[2]);
+    this.group.updateMatrixWorld(true);
+  }
+  mirror() {
+    const old = {};
+    for (const n of this.jointNames) old[n] = this.j[n].quaternion.clone();
+    const mq = (q) => new THREE.Quaternion(q.x, -q.y, -q.z, q.w);
+    for (const n of this.jointNames) {
+      const m = /^(.*?)([LR])(\d?)$/.exec(n);
+      const isSided = m && this.defs[n].side !== 0;
+      if (isSided) {
+        const other = m[1] + (m[2] === 'L' ? 'R' : 'L') + m[3];
+        this.j[n].quaternion.copy(mq(old[other]));
+      } else {
+        this.j[n].quaternion.copy(mq(old[n]));
+      }
+    }
+    this.group.rotation.y *= -1;
+    this.group.updateMatrixWorld(true);
+  }
+  ground() {
+    this.group.updateMatrixWorld(true);
+    let minY = Infinity;
+    for (const s of this.samples) {
+      _v.copy(s.off).applyMatrix4(s.obj.matrixWorld);
+      minY = Math.min(minY, _v.y - s.r);
+    }
+    if (isFinite(minY)) this.group.position.y -= minY;
+    this.group.updateMatrixWorld(true);
+  }
+  centerWorld(target = new THREE.Vector3()) {
+    this.group.updateMatrixWorld(true);
+    return this.j.chest.getWorldPosition(target);
+  }
+
+  // ----- appearance -----
+  setColor(c) {
+    this.color = c;
+    this.skin.color.setHex(c);
+  }
+  setHair(style, color) {
+    if (style) this.hair.style = style;
+    if (color !== undefined) {
+      this.hair.color = color;
+      this.hairMat.color.setHex(color);
+    }
+    this._buildHair();
+  }
+  setMarker(on) {
+    this.marker = on;
+    if (this.markerMesh) this.markerMesh.visible = on;
+  }
+  setParams(patch) {
+    Object.assign(this.params, patch);
+    this.rebuild();
+  }
+
+  rebuild() {
+    this.d = computeDims(this.params);
+    this.layout();
+    this._buildMeshes();
+    this._buildHair();
+    this.createHandles();
+    this.group.updateMatrixWorld(true);
+  }
+
+  _clearMeshes() {
+    for (const m of this.meshes) {
+      m.parent && m.parent.remove(m);
+      m.geometry.dispose();
+    }
+    this.meshes = [];
+    this.samples = [];
+  }
+
+  _mesh(geo, parentName, pos, mat = this.skin, rot) {
+    const m = new THREE.Mesh(geo, mat);
+    if (pos) m.position.set(pos[0], pos[1], pos[2]);
+    if (rot) m.rotation.set(rot[0], rot[1], rot[2]);
+    m.castShadow = true;
+    m.userData.figure = this;
+    this.j[parentName].add(m);
+    this.meshes.push(m);
+    return m;
+  }
+
+  _buildMeshes() {
+    this._clearMeshes();
+    const p = this.params;
+    const d = this.d;
+    const { s, v, sx } = d;
+    const prof = torsoProfile(p, d);
+    const u = d.u;
+    const loft = (yN0, yN1, n, origin) => {
+      const secs = [];
+      for (let i = 0; i < n; i++) {
+        const yN = lerp(yN0, yN1, i / (n - 1));
+        const yAbs = yN * u;
+        const pr = prof(yAbs);
+        secs.push({ y: yAbs - origin, rx: pr.rx, zf: pr.zf, zb: pr.zb });
+      }
+      return secs;
+    };
+    // torso
+    this._mesh(loftGeometry(loft(-0.14, 0.09, 6, 0), { ext0: 0.01 * s, ext1: 0.04 * v }), 'hips');
+    this._mesh(loftGeometry(loft(0.0, 0.23, 6, 0), { ext0: 0.04 * v, ext1: 0.04 * v }), 'spine');
+    this._mesh(loftGeometry(loft(0.17, 0.50, 10, d.spine), { ext0: 0.04 * v, ext1: 0.012 * v }), 'chest');
+    // bust / pecs
+    const femSx = sx * sx;
+    const bustAge = sstep(9, 17, d.age);
+    const bustR = Math.max(0, 0.058 * femSx * p.bust * bustAge * v - 0.006 * v);
+    const pecR = Math.max(0, 0.05 * Math.max(0, p.muscleChest + (1 - sx) * 0.14) * bustAge * v - 0.006 * v);
+    const yBust = 0.31 * u - d.spine;
+    const pb = prof(0.31 * u);
+    for (const sg of [1, -1]) {
+      if (bustR > 0.003) {
+        this._mesh(ellipsoid(bustR, bustR * 0.95, bustR * 0.85), 'chest', [sg * pb.rx * 0.40, yBust, pb.zf * 0.68]);
+      }
+      if (pecR > 0.003) {
+        this._mesh(ellipsoid(pecR * 1.2, pecR * 0.9, pecR * 0.62), 'chest', [sg * pb.rx * 0.42, yBust + 0.012 * v, pb.zf * 0.86]);
+      }
+    }
+    // neck + head
+    const neckR = lerp(0.064, 0.052, sx) * (1 + 0.1 * (p.muscleBack + (1 - sx) * 0.12)) * v * (0.85 + 0.15 * d.hk);
+    const nl = d.neck;
+    this._mesh(limbGeometry(nl + 0.045 * v, (t) => lerp(neckR, neckR * 0.9, t), { up: true, capA: 0.3, capB: 0.2, seg: 16 }), 'neck', [0, -0.045 * v, 0]);
+    const hd = d.head;
+    this._mesh(headGeometry(hd.rx, hd.ry, hd.rz), 'head', [0, hd.cy, 0]);
+    this.markerMesh = this._mesh(ellipsoid(0.011 * d.hk * s, 0.02 * d.hk * s, 0.016 * d.hk * s, 12, 8), 'head', [0, hd.cy - 0.012 * d.hk * s, hd.rz * 0.97]);
+    this.markerMesh.visible = this.marker;
+    this.markerMesh.userData.noPick = true;
+    // arms and legs
+    const mA = p.muscleArms + (1 - sx) * 0.12;
+    const mL = p.muscleLegs + (1 - sx) * 0.08;
+    const fatA = 1 + p.fat * 0.22;
+    const fatL = 1 + p.fat * 0.3;
+    const armK = p.armVol * (1 + 0.22 * mA) * fatA * lerp(1.1, 0.93, sx) * v;
+    const upperR = smoothCurve([[0, 0.050], [0.25, 0.049], [0.6, 0.043], [1, 0.036]]);
+    const foreR = smoothCurve([[0, 0.036], [0.25, 0.040], [0.7, 0.030], [1, 0.024]]);
+    const legK = (1 + 0.25 * mL) * fatL * v;
+    const thighR = smoothCurve([[0, 0.088], [0.2, 0.088], [0.6, 0.072], [1, 0.055]]);
+    const shinR = smoothCurve([[0, 0.054], [0.25, 0.058], [0.7, 0.040], [1, 0.034]]);
+    const thighK = legK * p.thigh * lerp(1, 1.08, sx);
+    const calfK = legK * p.calf;
+    const hsz = d.hs * s;
+    for (const [S, sg] of [['L', 1], ['R', -1]]) {
+      this._mesh(limbGeometry(d.clav, () => 0.028 * v, { up: false, capA: 1, capB: 1, n: 2, seg: 12 }), 'clav' + S, null, this.skin, [0, 0, sg * Math.PI / 2]);
+      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 18 }), 'shoulder' + S);
+      this._mesh(ellipsoid(upperR(1) * armK * 1.06, upperR(1) * armK * 1.06, upperR(1) * armK * 1.06), 'elbow' + S);
+      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK * 0.98, { seg: 16 }), 'elbow' + S);
+      this._mesh(ellipsoid(foreR(1) * armK * 1.08, foreR(1) * armK * 1.02, foreR(1) * armK * 1.02), 'wrist' + S);
+      const pw = d.palm;
+      this._mesh(ellipsoid(0.015 * hsz, pw * 0.52, 0.042 * hsz), 'wrist' + S, [0, -pw * 0.5, 0]);
+      FINGERS.forEach(([f, zo, lens, rad]) => {
+        for (let k = 1; k <= 3; k++) {
+          const len = lens[k - 1] * hsz;
+          const r = rad * hsz * (k === 1 ? 1 : k === 2 ? 0.93 : 0.85);
+          const geo = new THREE.CapsuleGeometry(r, Math.max(len - r * 1.2, 0.002), 3, 8);
+          this._mesh(geo, f + S + k, [0, -len / 2, 0]).userData.noPick = true;
+        }
+      });
+      // legs
+      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 20 }), 'hip' + S);
+      this._mesh(ellipsoid(thighR(1) * thighK * 1.07, thighR(1) * thighK * 1.06, thighR(1) * thighK * 1.06), 'knee' + S);
+      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 18 }), 'knee' + S);
+      const fs = p.foot * d.thin;
+      this._mesh(ellipsoid(shinR(1) * calfK * 1.08, shinR(1) * calfK * 1.06, shinR(1) * calfK * 1.1), 'ankle' + S);
+      this._mesh(ellipsoid(0.044 * fs * s, 0.03 * s, 0.125 * fs * s, 20, 12), 'ankle' + S, [0, -0.04 * s, 0.06 * fs * s]);
+      this._mesh(ellipsoid(0.04 * fs * s, 0.022 * s, 0.045 * fs * s, 14, 10), 'toe' + S, [0, -0.004 * s, 0.03 * fs * s]);
+      // ground samples
+      const at = (name, x, y, z, r) => this.samples.push({ obj: this.j[name], off: new THREE.Vector3(x, y, z), r });
+      at('ankle' + S, 0, -0.07 * s, 0.06 * s, 0.0);
+      at('ankle' + S, 0, -0.07 * s, -0.04 * s, 0.0);
+      at('toe' + S, 0, -0.022 * s, 0.07 * fs * s, 0.0);
+      at('knee' + S, 0, 0, 0.0, thighR(1) * thighK);
+      at('hip' + S, 0, 0, 0, thighR(0) * thighK);
+      at('elbow' + S, 0, 0, 0, upperR(1) * armK);
+      at('wrist' + S, 0, -d.palm, 0, 0.012 * hsz);
+      at('wrist' + S, 0, -d.palm - 0.07 * hsz * s, 0, 0.008);
+      at('shoulder' + S, 0, 0, 0, upperR(0) * armK);
+    }
+    at0(this, 'head', 0, hd.cy + hd.ry, 0, 0);
+    at0(this, 'hips', 0, -0.1 * u, -0.06 * u, 0.02);
+    at0(this, 'hips', 0, -0.05 * u, -prof(-0.05 * u).zb, 0.0);
+    for (const m of this.meshes) if (m.userData.noPick) m.userData.figure = this;
+  }
+
+  _buildHair() {
+    if (this.hairGroup) {
+      this.hairGroup.parent && this.hairGroup.parent.remove(this.hairGroup);
+      this.hairGroup.traverse((o) => o.geometry && o.geometry.dispose());
+    }
+    const g = new THREE.Group();
+    this.hairGroup = g;
+    const style = this.hair.style;
+    if (style !== 'none') buildHairMeshes(g, style, this.d.head, this.hairMat);
+    g.traverse((o) => {
+      if (o.isMesh) { o.castShadow = true; o.userData.figure = this; o.userData.noPick = false; }
+    });
+    this.j.head.add(g);
+  }
+
+  // ----- handles -----
+  createHandles() {
+    for (const h of Object.values(this.handles)) h.parent && h.parent.remove(h);
+    this.handles = {};
+    const mk = (name, type, color) => {
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 14, 10),
+        new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.9 })
+      );
+      m.renderOrder = 999;
+      m.userData = { handle: name, type, base: this.defs[name].base, figure: this, color, finger: /thumb|index|middle|ring|pinky/.test(name) };
+      m.visible = false;
+      this.j[name].add(m);
+      this.handles[name] = m;
+    };
+    const main = [
+      ['hips', 'root', 0x4cd964], ['spine', 'rotate', 0xffd60a], ['chest', 'rotate', 0xffd60a],
+      ['neck', 'rotate', 0xffd60a], ['head', 'rotate', 0xffd60a],
+    ];
+    for (const [n, t, c] of main) mk(n, t, c);
+    for (const S of ['L', 'R']) {
+      mk('clav' + S, 'rotate', 0xffd60a);
+      mk('shoulder' + S, 'rotate', 0xffd60a);
+      mk('elbow' + S, 'hinge', 0xff9f0a);
+      mk('wrist' + S, 'ik', 0x32d2ff);
+      mk('hip' + S, 'rotate', 0xffd60a);
+      mk('knee' + S, 'hinge', 0xff9f0a);
+      mk('ankle' + S, 'ik', 0x32d2ff);
+      mk('toe' + S, 'hinge', 0xff9f0a);
+      for (const [f] of FINGERS) for (let k = 1; k <= 3; k++) mk(f + S + k, 'hinge', 0xff9f0a);
+    }
+    this.updateHandlePositions();
+    this.setHandlesVisible(!!this._handlesOn, !!this._fingersOn, this._fingerSide || 'B');
+  }
+
+  updateHandlePositions() {
+    const d = this.d;
+    if (!d) return;
+    const childOf = {
+      elbowL: 'wristL', elbowR: 'wristR', kneeL: 'ankleL', kneeR: 'ankleR',
+    };
+    for (const [name, h] of Object.entries(this.handles)) {
+      const def = this.defs[name];
+      let p = [0, 0, 0];
+      if (childOf[name]) {
+        const o = this.defs[childOf[name]].off(d);
+        p = [o[0] * 0.5, o[1] * 0.5, o[2] * 0.5];
+      } else if (def.base === 'f1' || def.base === 't1') {
+        const o = this.defs[name.slice(0, -1) + '2'].off(d);
+        p = [o[0] * 0.5, o[1] * 0.5, o[2] * 0.5];
+      } else if (def.base === 'f2' || def.base === 't2') {
+        const o = this.defs[name.slice(0, -1) + '3'].off(d);
+        p = [o[0] * 0.5, o[1] * 0.5, o[2] * 0.5];
+      } else if (def.base === 'f3' || def.base === 't3') {
+        const fi = FINGERS.find((f) => name.startsWith(f[0]));
+        p = [0, -fi[2][2] * d.hs * d.s * 0.5, 0];
+      } else if (def.base === 'toe') {
+        p = [0, 0, 0.03 * d.s];
+      } else if (name === 'hips') p = [0, 0.01 * d.s, 0];
+      else if (name === 'spine') p = [0, d.spine * 0.5, 0];
+      else if (name === 'chest') p = [0, d.chest * 0.45, 0];
+      else if (name === 'head') p = [0, d.head.cy, 0];
+      h.position.set(p[0], p[1], p[2]);
+      h.userData.baseR = (h.userData.finger ? 0.006 : name === 'hips' ? 0.03 : 0.022) * d.s;
+    }
+  }
+
+  setHandlesVisible(on, fingers = false, side = 'B') {
+    this._handlesOn = on;
+    this._fingersOn = fingers;
+    this._fingerSide = side;
+    for (const [name, h] of Object.entries(this.handles)) {
+      if (!on) { h.visible = false; continue; }
+      if (h.userData.finger) h.visible = fingers && (side === 'B' || name[name.length - 2] === side);
+      else h.visible = !fingers || h.userData.base === 'wrist';
+    }
+  }
+
+  refreshHandleScale(camera, selectedName) {
+    if (!this._handlesOn) return;
+    const wp = new THREE.Vector3();
+    const ws = new THREE.Vector3();
+    this.group.getWorldScale(ws);
+    for (const h of Object.values(this.handles)) {
+      if (!h.visible) continue;
+      h.getWorldPosition(wp);
+      const dist = camera.position.distanceTo(wp);
+      const r = dist * (h.userData.finger ? 0.0075 : 0.0165);
+      h.scale.setScalar(r / (ws.x || 1));
+      h.material.color.setHex(h.userData.handle === selectedName ? 0xff375f : h.userData.color);
+    }
+  }
+
+  dispose() {
+    this._clearMeshes();
+    this.skin.dispose();
+    this.hairMat.dispose();
+  }
+
+  getState() {
+    return {
+      id: this.id, name: this.name, color: this.color, params: { ...this.params },
+      hair: { ...this.hair }, marker: this.marker,
+      joints: this.getJoints(),
+      pos: this.group.position.toArray().map((v) => Math.round(v * 1000) / 1000),
+      rotY: Math.round(this.group.rotation.y * 1000) / 1000,
+    };
+  }
+}
+
+function at0(fig, name, x, y, z, r) {
+  fig.samples.push({ obj: fig.j[name], off: new THREE.Vector3(x, y, z), r });
+}
+
+// ---------- hair ----------
+// A shell that follows the head surface, cut by a tilted plane (higher hairline in front, lower at the nape).
+function hairShell(hd, scale, slope, off) {
+  const g = headGeometry(hd.rx * scale, hd.ry * scale, hd.rz * scale, 40, 56);
+  const pos = g.attributes.position;
+  const idx = g.index;
+  const keep = [];
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
+    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3 / (hd.ry * scale);
+    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 / (hd.rz * scale);
+    if (cy > slope * cz + off) keep.push(a, b, c);
+  }
+  g.setIndex(keep);
+  g.translate(0, hd.cy, 0);
+  return g;
+}
+function addMesh(group, geo, mat, x = 0, y = 0, z = 0, rot) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  if (rot) m.rotation.set(rot[0], rot[1], rot[2]);
+  group.add(m);
+  return m;
+}
+export function buildHairMeshes(g, style, hd, mat) {
+  const { rx, ry, rz, cy } = hd;
+  const cap = (scale, slope = 0.55, off = -0.02) => addMesh(g, hairShell(hd, scale, slope, off), mat);
+  const skirt = (h, rTop, rBot, yTop) => {
+    const geo = new THREE.CylinderGeometry(1, 1, h, 28, 1, true, 0.2 * Math.PI, 1.6 * Math.PI);
+    const m = addMesh(g, geo, mat, 0, yTop - h / 2, 0);
+    geo.translate(0, 0, 0);
+    // taper by editing vertices
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const t = (pos.getY(i) + h / 2) / h; // 0 bottom .. 1 top
+      const r = lerp(rBot, rTop, t);
+      pos.setX(i, pos.getX(i) * r);
+      pos.setZ(i, pos.getZ(i) * r * (rz / rx));
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return m;
+  };
+  const blob = (x, y, z, r, sy = 1) => addMesh(g, ellipsoid(r, r * sy, r, 14, 10), mat, x, y, z);
+  switch (style) {
+    case 'short':
+      cap(1.07);
+      break;
+    case 'bob':
+      cap(1.07);
+      skirt(ry * 1.15, rx * 1.1, rx * 1.12, cy + ry * 0.32);
+      break;
+    case 'long':
+      cap(1.07);
+      skirt(ry * 3.4, rx * 1.1, rx * 1.28, cy + ry * 0.32);
+      break;
+    case 'ponytail':
+      cap(1.07);
+      for (let i = 0; i < 6; i++) {
+        const t = i / 5;
+        blob(0, cy + ry * lerp(0.35, -1.6, t), -rz * lerp(1.0, 1.5, Math.sin(t * Math.PI * 0.8)), rx * lerp(0.36, 0.17, t), 1.4);
+      }
+      break;
+    case 'twintails':
+      cap(1.07);
+      for (const sg of [1, -1]) {
+        for (let i = 0; i < 6; i++) {
+          const t = i / 5;
+          blob(sg * rx * lerp(1.1, 1.35, t), cy + ry * lerp(0.35, -1.9, t), -rz * 0.15, rx * lerp(0.3, 0.14, t), 1.5);
+        }
+      }
+      break;
+    case 'bun':
+      cap(1.07);
+      blob(0, cy + ry * 1.1, -rz * 0.1, rx * 0.55);
+      break;
+    case 'spiky': {
+      cap(1.06);
+      let seed = 7;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (let i = 0; i < 14; i++) {
+        const th = Math.acos(1 - rnd() * 0.8);
+        const ph = rnd() * Math.PI * 2;
+        const n = new THREE.Vector3(Math.sin(th) * Math.sin(ph), Math.cos(th), Math.sin(th) * Math.cos(ph));
+        const cone = new THREE.ConeGeometry(rx * 0.24, ry * 0.8, 8);
+        const m = addMesh(g, cone, mat, n.x * rx * 1.04, cy + n.y * ry * 1.04, n.z * rz * 1.04);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+        m.translateY(ry * 0.3);
+      }
+      break;
+    }
+    case 'curly':
+      cap(1.4, 0.35, -0.1);
+      break;
+    default:
+      break;
+  }
+}
