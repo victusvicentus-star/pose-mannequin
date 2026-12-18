@@ -558,6 +558,7 @@ export class Figure {
       const lat = sg * s2;
       return 1 + 0.17 * G(t, 0.26, 0.15) * pos0(-c) + 0.05 * G(t, 0.3, 0.12) * pos0(-c) * pos0(-lat) + 0.03 * G(t, 0.2, 0.12) * pos0(-c) * pos0(lat)
         + 0.03 * G(t, 0.55, 0.12) * pos0(-c)
+        + 0.025 * G(t, 0.5, 0.3) * Math.pow(pos0(c), 6) + 0.035 * G(t, 0.28, 0.16) * pos0(c) * pos0(lat) * (1 - pos0(c) * pos0(c) * 0.6)
         - 0.05 * G(t, 0.3, 0.2) * pos0(c) - 0.1 * sstep(0.6, 1, t) * Math.abs(s2) - 0.09 * sstep(0.7, 1, t) * pos0(-c)
         + 0.03 * (1 - sstep(0, 0.1, t)) * Math.abs(s2);
     };
@@ -615,10 +616,11 @@ export class Figure {
       {
         // foot: heel, raised arch, instep, ball (lofted along its length, then laid along +z)
         const fz = (z, w, below, above) => ({ y: z * fs * s, rx: w * fs * s, zf: below * s, zb: above * s });
-        const foot = [fz(-0.066, 0.026, 0.032, 0.030), fz(-0.05, 0.034, 0.036, 0.036), fz(-0.02, 0.037, 0.030, 0.044), fz(0.02, 0.040, 0.026, 0.044), fz(0.06, 0.046, 0.029, 0.031), fz(0.10, 0.050, 0.032, 0.021), fz(0.122, 0.047, 0.029, 0.016), fz(0.142, 0.039, 0.022, 0.010)];
+        const foot = [fz(-0.066, 0.026, 0.032, 0.030), fz(-0.05, 0.034, 0.036, 0.036), fz(-0.02, 0.037, 0.027, 0.046), fz(0.02, 0.040, 0.021, 0.045), fz(0.06, 0.046, 0.029, 0.031), fz(0.10, 0.050, 0.032, 0.021), fz(0.122, 0.047, 0.029, 0.016), fz(0.142, 0.039, 0.022, 0.010)];
         const fg = loftGeometry(foot, { seg: 28, ext0: 0.012 * s, ext1: 0.018 * s, capN: 5 });
         fg.rotateX(Math.PI / 2);
         this._mesh(fg, 'ankle' + S, [0, -0.038 * s, 0]);
+        this._mesh(ellipsoid(0.023 * fs * s, 0.021 * s, 0.026 * fs * s, 20, 14), 'ankle' + S, [0, -0.049 * s, -0.036 * fs * s]);
       }
       {
         // five toes: big toe on the inner side, then 2nd..5th shorter and thinner
