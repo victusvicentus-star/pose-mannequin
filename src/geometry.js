@@ -36,7 +36,7 @@ export function smoothCurve(pts) {
 }
 
 // Tube along -Y (or +Y when up) with radius function rf(t), t in [0,1], rounded ends.
-export function limbGeometry(len, rf, { up = false, capA = 0.9, capB = 0.9, n = 10, seg = 18 } = {}) {
+export function limbGeometry(len, rf, { up = false, capA = 0.9, capB = 0.9, n = 10, seg = 18, mod = null } = {}) {
   const sgn = up ? 1 : -1;
   const pts = [];
   const rA = rf(0);
@@ -54,7 +54,32 @@ export function limbGeometry(len, rf, { up = false, capA = 0.9, capB = 0.9, n = 
     pts.push(new THREE.Vector2(Math.max(rB * Math.sin(a), 1e-5), sgn * len + sgn * rB * capB * Math.cos(a)));
   }
   if (pts[0].y > pts[pts.length - 1].y) pts.reverse();
-  return new THREE.LatheGeometry(pts, seg);
+  const geo = new THREE.LatheGeometry(pts, seg);
+  if (mod) {
+    // mod(t, c, s): radius multiplier along the limb (t 0..1), c = front(+z)/back(-z), s = sideways
+    const pa = geo.attributes.position;
+    for (let i = 0; i < pa.count; i++) {
+      const x = pa.getX(i), z = pa.getZ(i);
+      const r = Math.hypot(x, z);
+      if (r < 1e-6) continue;
+      const t = clamp(Math.abs(pa.getY(i)) / len, 0, 1);
+      const m = mod(t, z / r, x / r);
+      pa.setX(i, x * m);
+      pa.setZ(i, z * m);
+    }
+    geo.computeVertexNormals();
+    // computeVertexNormals leaves a crease at the lathe seam: weld the normals there
+    const na = geo.attributes.normal;
+    const np = pts.length;
+    for (let j = 0; j < np; j++) {
+      const a = j, b = seg * np + j;
+      const x = na.getX(a) + na.getX(b), y = na.getY(a) + na.getY(b), z = na.getZ(a) + na.getZ(b);
+      const l = Math.hypot(x, y, z) || 1;
+      na.setXYZ(a, x / l, y / l, z / l);
+      na.setXYZ(b, x / l, y / l, z / l);
+    }
+  }
+  return geo;
 }
 
 export function ellipsoid(rx, ry, rz, ws = 20, hs = 14) {

@@ -470,29 +470,53 @@ export class Figure {
     const thighK = legK * p.thigh * lerp(1, 1.08, sx);
     const calfK = legK * p.calf;
     const hsz = d.hs * s;
+    const G = (t, mu, sd) => Math.exp(-(((t - mu) / sd) ** 2));
+    const pos0 = (x) => Math.max(0, x);
+    // surface forms: deltoid / biceps / triceps, forearm, quadriceps / hamstrings, calf
+    const upperMod = (t, c, sx2) => 1 + 0.06 * G(t, 0.12, 0.14) + 0.07 * G(t, 0.42, 0.2) * pos0(c) + 0.06 * G(t, 0.42, 0.22) * pos0(-c);
+    const foreMod = (t, c, sx2) => 1 + 0.08 * G(t, 0.17, 0.16) - 0.12 * sstep(0.55, 1, t) * Math.abs(sx2) + 0.06 * sstep(0.55, 1, t) * Math.abs(c);
+    const thighMod = (t, c, sx2) => 1 + 0.07 * G(t, 0.36, 0.24) * pos0(c) + 0.05 * G(t, 0.3, 0.25) * pos0(-c) + 0.03 * G(t, 0.3, 0.2) * Math.abs(sx2);
+    const shinMod = (t, c, sx2) => 1 + 0.2 * G(t, 0.26, 0.15) * pos0(-c) - 0.05 * G(t, 0.3, 0.2) * pos0(c) - 0.1 * sstep(0.6, 1, t) * Math.abs(sx2) - 0.07 * sstep(0.7, 1, t) * pos0(-c);
     for (const [S, sg] of [['L', 1], ['R', -1]]) {
       this._mesh(limbGeometry(d.clav, () => 0.028 * v, { up: false, capA: 1, capB: 1, n: 2, seg: 12 }), 'clav' + S, null, this.skin, [0, 0, sg * Math.PI / 2]);
-      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 20, n: 24 }), 'shoulder' + S);
+      this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 24, n: 28, mod: upperMod }), 'shoulder' + S);
       this._mesh(ellipsoid(upperR(1) * armK * 1.03, upperR(1) * armK * 1.03, upperR(1) * armK * 1.03), 'elbow' + S);
-      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK, { seg: 18, n: 24 }), 'elbow' + S);
+      this._mesh(limbGeometry(d.forearm, (t) => foreR(t) * armK, { seg: 22, n: 28, mod: foreMod }), 'elbow' + S);
       this._mesh(ellipsoid(foreR(1) * armK * 1.04, foreR(1) * armK * 1.0, foreR(1) * armK * 1.0), 'wrist' + S);
       const pw = d.palm;
-      this._mesh(ellipsoid(0.015 * hsz, pw * 0.52, 0.042 * hsz), 'wrist' + S, [0, -pw * 0.5, 0]);
+      {
+        // palm wedge: wide at the knuckles, thick toward the wrist, plus thumb-base and little-finger-side pads
+        const q = (u, rx, zf, zb) => ({ y: -pw * (0.99 - 0.99 * u) + 0.004 * hsz * u, rx: rx * hsz, zf: zf * hsz, zb: zb * hsz });
+        const palm = [q(0, 0.0125, 0.039, 0.037), q(0.2, 0.0145, 0.042, 0.035), q(0.45, 0.0165, 0.045, 0.032), q(0.7, 0.0175, 0.038, 0.028), q(1, 0.0150, 0.026, 0.022)];
+        this._mesh(loftGeometry(palm, { seg: 28, ext0: 0.016 * hsz, ext1: 0.010 * hsz, capN: 5 }), 'wrist' + S);
+        this._mesh(ellipsoid(0.013 * hsz, 0.038 * hsz, 0.018 * hsz, 20, 14), 'wrist' + S, [-sg * 0.008 * hsz, -pw * 0.38, 0.030 * hsz], this.skin, [0.0, 0, sg * -0.25]);
+        this._mesh(ellipsoid(0.010 * hsz, 0.030 * hsz, 0.011 * hsz, 16, 12), 'wrist' + S, [-sg * 0.007 * hsz, -pw * 0.45, -0.029 * hsz]);
+      }
       FINGERS.forEach(([f, zo, lens, rad]) => {
         for (let k = 1; k <= 3; k++) {
           const len = lens[k - 1] * hsz;
           const TP = [1, 0.9, 0.8, 0.66];
           const r0 = rad * hsz * TP[k - 1];
           const r1 = rad * hsz * TP[k];
-          const geo = limbGeometry(Math.max(len - r1 * 0.5, 0.004), (t) => lerp(r0, r1, t), { capA: 0.8, capB: 0.9, n: 3, seg: 10 });
+          const geo = limbGeometry(Math.max(len - r1 * 0.5, 0.004), (t) => lerp(r0, r1, t) * (1 + 0.05 * Math.sin(Math.PI * t)), { capA: 0.8, capB: 0.9, n: 5, seg: 14 });
+          geo.scale(0.86, 1, 1);
           this._mesh(geo, f + S + k, null).userData.noPick = true;
         }
       });
+      {
+        const re = upperR(1) * armK;
+        this._mesh(ellipsoid(re * 0.5, re * 0.6, re * 0.42, 14, 10), 'elbow' + S, [0, 0.004 * s, -re * 0.82]);
+      }
       // legs
-      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 22, n: 24 }), 'hip' + S);
+      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 26, n: 28, mod: thighMod }), 'hip' + S);
       this._mesh(ellipsoid(thighR(1) * thighK * 1.03, thighR(1) * thighK * 1.03, thighR(1) * thighK * 1.03), 'knee' + S);
-      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 20, n: 24 }), 'knee' + S);
+      this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 24, n: 28, mod: shinMod }), 'knee' + S);
+      {
+        const rk = thighR(1) * thighK;
+        this._mesh(ellipsoid(rk * 0.45, rk * 0.55, rk * 0.3, 16, 12), 'knee' + S, [0, 0.004 * s, rk * 0.82]);
+      }
       const fs = p.foot * d.thin;
+      this._mesh(ellipsoid(0.034 * fs * s, 0.04 * s, 0.065 * s, 16, 12), 'ankle' + S, [0, -0.032 * s, 0.035 * s]);
       this._mesh(ellipsoid(shinR(1) * calfK * 1.04, shinR(1) * calfK * 1.04, shinR(1) * calfK * 1.06), 'ankle' + S);
       this._mesh(ellipsoid(0.044 * fs * s, 0.03 * s, 0.125 * fs * s, 20, 12), 'ankle' + S, [0, -0.04 * s, 0.06 * fs * s]);
       this._mesh(ellipsoid(0.04 * fs * s, 0.022 * s, 0.045 * fs * s, 14, 10), 'toe' + S, [0, -0.004 * s, 0.03 * fs * s]);
