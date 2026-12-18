@@ -461,7 +461,8 @@ export class Figure {
     // torso
     this._mesh(loftGeometry(loft(-0.14, 0.09, 12, 0), { ext0: 0.01 * s, ext1: 0.04 * v }), 'hips');
     this._mesh(loftGeometry(loft(0.0, 0.23, 14, 0, 0.982), { ext0: 0.04 * v, ext1: 0.04 * v }), 'spine');
-    this._mesh(loftGeometry(loft(0.17, 0.50, 18, d.spine), { ext0: 0.04 * v, ext1: 0.012 * v }), 'chest');
+    // the ribcage leans back a little when standing (Simblet, The Torso)
+    this._mesh(loftGeometry(loft(0.17, 0.50, 18, d.spine), { ext0: 0.04 * v, ext1: 0.012 * v }), 'chest').rotation.x = -0.05;
     // bust / pecs
     const femSx = sx * sx;
     const bustAge = sstep(9, 17, d.age);
@@ -509,7 +510,7 @@ export class Figure {
     const pos0 = (x) => Math.max(0, x);
     // surface forms: deltoid / biceps / triceps, forearm, quadriceps / hamstrings, calf
     const upperMod = (t, c, sx2) => 1 + 0.06 * G(t, 0.12, 0.14) + 0.07 * G(t, 0.42, 0.2) * pos0(c) + 0.06 * G(t, 0.42, 0.22) * pos0(-c);
-    const foreMod = (t, c, sx2) => 1 + 0.08 * G(t, 0.17, 0.16) - 0.12 * sstep(0.55, 1, t) * Math.abs(sx2) + 0.06 * sstep(0.55, 1, t) * Math.abs(c);
+    const foreMod = (t, c, sx2) => 1 + 0.1 * G(t, 0.15, 0.17) - 0.16 * sstep(0.5, 1, t) * Math.abs(sx2) + 0.1 * sstep(0.5, 1, t) * Math.abs(c);
     const thighMod = (t, c, sx2) => 1 + 0.07 * G(t, 0.36, 0.24) * pos0(c) + 0.05 * G(t, 0.3, 0.25) * pos0(-c) + 0.03 * G(t, 0.3, 0.2) * Math.abs(sx2);
     const shinMod = (t, c, sx2) => 1 + 0.2 * G(t, 0.26, 0.15) * pos0(-c) - 0.05 * G(t, 0.3, 0.2) * pos0(c) - 0.1 * sstep(0.6, 1, t) * Math.abs(sx2) - 0.07 * sstep(0.7, 1, t) * pos0(-c);
     for (const [S, sg] of [['L', 1], ['R', -1]]) {
