@@ -112,9 +112,14 @@ export function torsoProfile(p, d) {
     rx.push([ys[i], x]); zf.push([ys[i], f]); zb.push([ys[i], b]);
   }
   const cx = smoothCurve(rx), cf = smoothCurve(zf), cb = smoothCurve(zb);
+  // spinal curves (Simblet, The Spine Bones): hollow lumbar curve, deeper with the more tilted female pelvis,
+  // and a gently rounded thoracic curve
+  const Lc = lerp(0.15, 0.22, d.sx), Tc = 0.07;
+  const G = (x, m, w) => Math.exp(-((x - m) * (x - m)) / (2 * w * w));
   return (yAbs) => {
     const yn = yAbs / d.u;
-    return { rx: cx(yn) * d.v, zf: cf(yn) * d.v, zb: cb(yn) * d.v };
+    const curve = (1 - Lc * G(yn, 0.1, 0.055)) * (1 + Tc * G(yn, 0.33, 0.07));
+    return { rx: cx(yn) * d.v, zf: cf(yn) * d.v, zb: cb(yn) * curve * d.v };
   };
 }
 
@@ -123,8 +128,8 @@ const L = (x, y, z) => ({ x, y, z });
 const FREE = [-180, 180];
 export const JOINT_INFO = {
   hips: { lim: null, ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1] }, free: true },
-  spine: { lim: L([-20, 45], [-25, 25], [-22, 22]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
-  chest: { lim: L([-15, 30], [-35, 35], [-20, 20]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  spine: { lim: L([-20, 45], [-12, 12], [-22, 22]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
+  chest: { lim: L([-15, 30], [-42, 42], [-20, 20]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
   neck: { lim: L([-45, 45], [-55, 55], [-30, 30]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
   head: { lim: L([-30, 25], [-30, 30], [-18, 18]), ax: { x: ['bend', 1], y: ['twist', 1], z: ['side', 1, true] } },
   clav: { lim: L([-15, 15], [-15, 15], [-12, 30]), ax: { z: ['shrug', 1, true], x: ['bend', -1] } },
@@ -504,6 +509,52 @@ export class Figure {
         F([sg * 0.085 * v, yT, -0.012 * v + lean(yT)], [0.075 * v, 0.03 * v, 0.05 * v], 0.03 * v, 0.03 * v, [0, 0, -sg * 0.32]);
       }
       sculptUnion(geo, forms);
+      {
+        // spinal furrow between the erector columns, deepest in the lumbar region; bending forward
+        // flattens it and raises the spinous processes in a line, arching back deepens it (Simblet, The Spine)
+        const P0 = geo.attributes.position, N0 = geo.attributes.normal, nv0 = P0.count;
+        const Gf = (x, m, w) => Math.exp(-((x - m) * (x - m)) / (2 * w * w));
+        const fd = (0.005 + 0.005 * mb2 * leanK) * v;
+        const groove = new Float32Array(nv0), ridge = new Float32Array(nv0);
+        for (let i = 0; i < nv0; i++) {
+          const x = P0.getX(i), y = P0.getY(i), nz = N0.getZ(i);
+          const back = sstep(-0.2, -0.6, nz);
+          const win = sstep(-0.02 * u, 0.04 * u, y) * (1 - sstep(0.36 * u, 0.46 * u, y));
+          const across = Gf(x, 0, 0.011 * v);
+          groove[i] = fd * across * win * back * (1 + 0.7 * Gf(y, 0.1 * u, 0.06 * u));
+          const lum = sstep(-0.01 * u, 0.03 * u, y) * (1 - sstep(0.3 * u, 0.4 * u, y));
+          const bumps = Math.pow(0.5 + 0.5 * Math.cos((2 * Math.PI * (y - 0.01 * u)) / (0.036 * u)), 2);
+          ridge[i] = 0.005 * v * Gf(x, 0, 0.006 * v) * lum * back * (0.35 + 0.65 * bumps);
+        }
+        for (let i = 0; i < nv0; i++) {
+          const g = groove[i];
+          if (g > 0) P0.setXYZ(i, P0.getX(i) - N0.getX(i) * g, P0.getY(i) - N0.getY(i) * g, P0.getZ(i) - N0.getZ(i) * g);
+        }
+        geo.computeVertexNormals();
+        const N1 = geo.attributes.normal;
+        const morph = (amt) => {
+          const dp = new Float32Array(nv0 * 3);
+          for (let i = 0; i < nv0; i++) {
+            const a = amt(i);
+            dp[i * 3] = N1.getX(i) * a; dp[i * 3 + 1] = N1.getY(i) * a; dp[i * 3 + 2] = N1.getZ(i) * a;
+          }
+          const tg = geo.clone();
+          const tp = tg.attributes.position;
+          for (let i = 0; i < nv0; i++) tp.setXYZ(i, tp.getX(i) + dp[i * 3], tp.getY(i) + dp[i * 3 + 1], tp.getZ(i) + dp[i * 3 + 2]);
+          tg.computeVertexNormals();
+          const dn = new Float32Array(nv0 * 3), tn = tg.attributes.normal;
+          for (let i = 0; i < nv0; i++) {
+            dn[i * 3] = tn.getX(i) - N1.getX(i); dn[i * 3 + 1] = tn.getY(i) - N1.getY(i); dn[i * 3 + 2] = tn.getZ(i) - N1.getZ(i);
+          }
+          tg.dispose();
+          return [new THREE.Float32BufferAttribute(dp, 3), new THREE.Float32BufferAttribute(dn, 3)];
+        };
+        const flex = morph((i) => groove[i] + ridge[i]);
+        const arch = morph((i) => -groove[i] * 0.9);
+        geo.morphAttributes.position = [flex[0], arch[0]];
+        geo.morphAttributes.normal = [flex[1], arch[1]];
+        geo.morphTargetsRelative = true;
+      }
       // skin weights: pelvis -> lumbar -> ribcage, blended so bending the spine stretches the waist smoothly
       const P = geo.attributes.position, nv = P.count;
       const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
@@ -523,6 +574,14 @@ export class Figure {
       const tm = new THREE.SkinnedMesh(geo, this.skin);
       tm.castShadow = true;
       tm.frustumCulled = false;
+      {
+        const js = this.j.spine, jc = this.j.chest;
+        tm.onBeforeRender = () => {
+          const f = js.rotation.x + jc.rotation.x * 0.7;
+          tm.morphTargetInfluences[0] = clamp(f / 0.85, 0, 1);
+          tm.morphTargetInfluences[1] = clamp(-f / 0.4, 0, 1);
+        };
+      }
       tm.userData.figure = this;
       this.j.hips.add(tm);
       this.meshes.push(tm);
@@ -547,6 +606,7 @@ export class Figure {
       for (const sg of [1, -1]) m += (0.045 + 0.05 * mjN) * win * GN(wrapA(ph - sg * (0.32 + 1.4 * hn)), 0, 0.3);
       m -= 0.035 * GN(ph, 0, 0.3) * GN(hn, 0.08, 0.12);
       m += 0.09 * amN * GN(ph, 0, 0.2) * GN(hn, 0.45, 0.09);
+      m += 0.07 * GN(wrapA(ph - Math.PI), 0, 0.22) * GN(hn, 0.1, 0.08); // C7 spinous process
       return m;
     };
     this._mesh(limbGeometry(nl + 0.045 * v, (t) => neckR * (0.9 + 0.12 * (1 - t) + 0.2 * Math.max(0, 1 - t / 0.3) ** 2), { up: true, capA: 0.3, capB: 0.2, seg: 72, n: 30, mod: neckMod }), 'neck', [0, -0.045 * v, 0]);
