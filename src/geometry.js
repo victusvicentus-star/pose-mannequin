@@ -109,27 +109,27 @@ export function loftGeometry(secs, { seg = 52, ext0 = 0.04, ext1 = 0.04, capN = 
   const rings = [];
   const first = secs[0];
   const last = secs[secs.length - 1];
-  const ringAt = (y, s, sc) => ({ y, rx: s.rx * sc, zf: s.zf * sc, zb: s.zb * sc });
+  const ringAt = (y, s, sc) => ({ y, rx: s.rx * sc, zf: s.zf * sc, zb: s.zb * sc, zc: s.zc || 0 });
   for (let k = 1; k <= capN; k++) {
     const a = (k / (capN + 1)) * (Math.PI / 2);
     rings.push(ringAt(first.y - ext0 * Math.cos(a), first, Math.sin(a)));
   }
-  for (const s of secs) rings.push({ y: s.y, rx: s.rx, zf: s.zf, zb: s.zb });
+  for (const s of secs) rings.push({ y: s.y, rx: s.rx, zf: s.zf, zb: s.zb, zc: s.zc || 0 });
   for (let k = capN; k >= 1; k--) {
     const a = (k / (capN + 1)) * (Math.PI / 2);
     rings.push(ringAt(last.y + ext1 * Math.cos(a), last, Math.sin(a)));
   }
   const pos = [];
-  pos.push(0, first.y - ext0, 0);
+  pos.push(0, first.y - ext0, first.zc || 0);
   for (const r of rings) {
     for (let j = 0; j < seg; j++) {
       const a = (j / seg) * Math.PI * 2;
       const c = Math.cos(a);
       const z = c * ((r.zf + r.zb) / 2 + ((r.zf - r.zb) / 2) * c);
-      pos.push(r.rx * Math.sin(a), r.y, z);
+      pos.push(r.rx * Math.sin(a), r.y, r.zc + z);
     }
   }
-  pos.push(0, last.y + ext1, 0);
+  pos.push(0, last.y + ext1, last.zc || 0);
   const R = rings.length;
   const idx = [];
   const topPole = 1 + R * seg;
@@ -152,7 +152,7 @@ export function loftGeometry(secs, { seg = 52, ext0 = 0.04, ext1 = 0.04, capN = 
   const B = new THREE.Vector3().fromArray(pos, ib * 3);
   const C = new THREE.Vector3().fromArray(pos, ic * 3);
   const nrm = new THREE.Vector3().crossVectors(B.clone().sub(A), C.clone().sub(A));
-  if (nrm.dot(new THREE.Vector3(A.x, 0, A.z)) < 0) {
+  if (nrm.dot(new THREE.Vector3(A.x, 0, A.z - (rings[mid].zc || 0))) < 0) {
     const ix = g.getIndex();
     for (let i = 0; i < ix.count; i += 3) {
       const t = ix.getX(i + 1);
@@ -162,4 +162,41 @@ export function loftGeometry(secs, { seg = 52, ext0 = 0.04, ext1 = 0.04, capN = 
   }
   g.computeVertexNormals();
   return g;
+}
+
+// Grow ellipsoid forms out of a surface as a smooth union: each vertex moves along its normal
+// to the exit point of any form it lies inside, with a soft fillet (k) where the form meets the surface.
+// forms: [{c:[x,y,z], r:[a,b,c], rot:[x,y,z] euler, k, kLow (fillet below the form's centre)}]
+export function sculptUnion(geo, forms) {
+  if (!forms.length) return geo;
+  geo.computeVertexNormals();
+  const P = geo.attributes.position, N = geo.attributes.normal;
+  const fs = forms.map((f) => ({
+    c: new THREE.Vector3(...f.c), r: new THREE.Vector3(...f.r), k: f.k, kLow: f.kLow ?? f.k,
+    qi: new THREE.Quaternion().setFromEuler(new THREE.Euler(...(f.rot || [0, 0, 0]))).invert(),
+    rmin: Math.min(...f.r),
+  }));
+  const smax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * k * 0.25; };
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), q = new THREE.Vector3(), m = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) {
+    p.fromBufferAttribute(P, i);
+    n.fromBufferAttribute(N, i);
+    let D = 0;
+    for (const f of fs) {
+      q.copy(p).sub(f.c).applyQuaternion(f.qi).divide(f.r);
+      const qq = q.lengthSq();
+      if (qq > 9) continue;
+      let h;
+      if (qq < 1) {
+        m.copy(n).applyQuaternion(f.qi).divide(f.r);
+        const mm = m.lengthSq(), qm = q.dot(m);
+        h = (-qm + Math.sqrt(Math.max(0, qm * qm - mm * (qq - 1)))) / mm;
+      } else h = -(Math.sqrt(qq) - 1) * f.rmin;
+      const tk = Math.min(1, Math.max(0, (q.y + 0.7) / 1.4)), kk = f.kLow + (f.k - f.kLow) * tk * tk * (3 - 2 * tk);
+      D = smax(D, h, kk);
+    }
+    if (D > 0) P.setXYZ(i, p.x + n.x * D, p.y + n.y * D, p.z + n.z * D);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
