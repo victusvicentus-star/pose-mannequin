@@ -85,7 +85,7 @@ const W_BELLY = [0, 0, 0.4, 0.8, 1, 0.7, 0.1, 0, 0, 0];
 const W_CHEST = [0, 0, 0, 0, 0, 0.3, 0.8, 1, 0.6, 0.2];
 const W_BACK = [0, 0, 0, 0, 0, 0, 0.3, 1, 0.4, 0];
 const W_PEC = [0, 0, 0, 0, 0, 0, 0.6, 1, 0.3, 0];
-const W_FAT = [0.18, 0.35, 0.35, 0.35, 0.45, 0.3, 0.2, 0.15, 0.1, 0.05];
+const W_FAT = [0.16, 0.29, 0.3, 0.33, 0.45, 0.3, 0.2, 0.15, 0.1, 0.05];
 
 export function torsoProfile(p, d) {
   const ys = KEY_Y;
@@ -454,6 +454,9 @@ export class Figure {
     const { s, v, sx } = d;
     const prof = torsoProfile(p, d);
     const u = d.u;
+    const fatPad = Math.min(1.5, p.fat) * (0.6 + 0.8 * sx) * sstep(3, 14, d.age);
+    const defK = 1 - 0.55 * Math.min(1, p.fat);
+    const sag = sstep(40, 85, d.age);
     const loft = (yN0, yN1, n, origin, k = 1) => {
       const secs = [];
       for (let i = 0; i < n; i++) {
@@ -485,7 +488,7 @@ export class Figure {
       // breasts over ribs 2 to 6, lower and flatter above with age; pecs in men
       const femSx = sx * sx;
       const bustAge = sstep(9, 17, d.age);
-      const bustR = Math.max(0, 0.058 * femSx * p.bust * bustAge * v - 0.006 * v);
+      const bustR = Math.max(0, 0.058 * femSx * p.bust * bustAge * (1 + 0.3 * Math.min(1.5, p.fat)) * v - 0.006 * v);
       const pecR = Math.max(0, 0.05 * Math.max(0, p.muscleChest + (1 - sx) * 0.14) * bustAge * v - 0.006 * v);
       const yB = 0.31 * u - 0.014 * v * sstep(35, 85, d.age), pb = prof(0.31 * u);
       // back: erector spinae columns either side of the spine furrow, shoulder blades; they show more when lean and muscular
@@ -496,8 +499,14 @@ export class Figure {
       const ySc = 0.345 * u, ps = prof(ySc);
       const rzE = 0.014 * v, rzS = 0.024 * v;
       const yT = 0.452 * u - 0.012 * v;
+      if (fatPad > 0.05) {
+        const yF = 0.05 * u, pf = prof(yF), yN = 0.02 * u, pn = prof(yN);
+        const hF = 0.011 * v * fatPad, rF = 0.06 * v;
+        F([0, yN + 0.01 * v, pn.zf + hF - 0.09 * v], [0.13 * v, 0.085 * v, 0.09 * v], 0.07 * v, 0.05 * v);
+        for (const sg of [1, -1]) F([sg * (pf.rx + hF * 0.8 - rF), yF + 0.01 * v, -pf.zb * 0.05], [rF, 0.085 * v, 0.08 * v], 0.08 * v, 0.07 * v);
+      }
       for (const sg of [1, -1]) {
-        F([sg * 0.052 * v, gy - 0.008 * v, -pg.zb * 0.74], [0.064 * v * (0.7 + 0.3 * gk), 0.074 * v * (0.85 + 0.15 * gk), 0.036 * v * (0.55 + 0.45 * gk)], 0.035 * v, 0.012 * v);
+        F([sg * 0.052 * v, gy - 0.008 * v - 0.014 * v * sag, -pg.zb * (0.74 - 0.05 * sag)], [0.064 * v * (0.7 + 0.3 * gk), 0.074 * v * (0.85 + 0.15 * gk), 0.036 * v * (0.55 + 0.45 * gk)], 0.035 * v, 0.012 * v);
         if (bustR > 0.003) F([sg * pb.rx * 0.40, yB - 0.004 * v, pb.zf * 0.6 + lean(yB)], [bustR * 1.12, bustR * 1.1, bustR * 0.9], 0.03 * v, 0.006 * v, [0, sg * 0.2, 0]);
         if (pecR > 0.003) {
           // pectoralis major: a broad plate from the sternum out to the armpit, crisp lower border
@@ -607,6 +616,7 @@ export class Figure {
       m -= 0.035 * GN(ph, 0, 0.3) * GN(hn, 0.08, 0.12);
       m += 0.09 * amN * GN(ph, 0, 0.2) * GN(hn, 0.45, 0.09);
       m += 0.07 * GN(wrapA(ph - Math.PI), 0, 0.22) * GN(hn, 0.1, 0.08); // C7 spinous process
+      m += 0.1 * fatPad * GN(ph, 0, 0.6) * GN(hn, 0.85, 0.14); // fat below the chin
       return m;
     };
     this._mesh(limbGeometry(nl + 0.045 * v, (t) => neckR * (0.9 + 0.12 * (1 - t) + 0.2 * Math.max(0, 1 - t / 0.3) ** 2), { up: true, capA: 0.3, capB: 0.2, seg: 72, n: 30, mod: neckMod }), 'neck', [0, -0.045 * v, 0]);
@@ -623,7 +633,8 @@ export class Figure {
           + lerp(0.03, 0.1, mj) * G2(ny, -0.6, 0.16) * cx * cx * (0.4 + 0.6 * Math.max(0, cz + 0.3))
           + lerp(0.1, 0.13, mj) * G2(ny, -0.78, 0.11) * Math.pow(Math.max(0, cz), lerp(6, 3, mj))
           + 0.04 * G2(ny, 0.05, 0.3) * Math.max(0, -cz)
-          - 0.035 * G2(ny, 0.3, 0.18) * Math.pow(cx, 4) * Math.max(0, cz + 0.5);
+          - 0.035 * G2(ny, 0.3, 0.18) * Math.pow(cx, 4) * Math.max(0, cz + 0.5)
+          + 0.045 * fatPad * G2(ny, -0.45, 0.16) * Math.max(0, cz) * Math.min(1, cx * 1.6);
         P.setX(i, P.getX(i) * f); P.setZ(i, P.getZ(i) * f);
       }
       // ears between brow and nose base, set just behind the middle of the head (Simblet, The Head)
@@ -665,25 +676,36 @@ export class Figure {
     // surface forms: deltoid / biceps / triceps, forearm, quadriceps / hamstrings, calf
     // surface forms from the anatomy plates: deltoid cap, biceps / triceps, flexor and extensor masses,
     // quadriceps with the vastus medialis teardrop, hamstrings, gastrocnemius heads, malleoli
-    const upperModF = (sg) => (t, c, s2) => {
+    const upperModF = (sg) => { const b = upperModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1) + 0.09 * fatPad * G(t, 0.55, 0.25) * pos0(-c); };
+    const upperModB = (sg) => (t, c, s2) => {
       const lat = sg * s2;
       return 1 + 0.05 * G(t, 0.14, 0.13) + 0.07 * G(t, 0.2, 0.15) * pos0(lat) + 0.03 * G(t, 0.2, 0.15) * pos0(c)
         + 0.07 * G(t, 0.42, 0.2) * pos0(c) + 0.06 * G(t, 0.42, 0.22) * pos0(-c)
         - 0.03 * G(t, 0.52, 0.08) * pos0(lat) + 0.05 * sstep(0.82, 1, t) * Math.abs(s2);
     };
-    const foreModF = (sg) => (t, c, s2) => {
+    const foreModF = (sg) => { const b = foreModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1); };
+    const foreModB = (sg) => (t, c, s2) => {
       const lat = sg * s2;
       return 1 + 0.07 * G(t, 0.15, 0.17) + 0.05 * G(t, 0.22, 0.14) * pos0(c) + 0.03 * G(t, 0.28, 0.2) * pos0(-lat)
         - 0.16 * sstep(0.5, 1, t) * Math.abs(s2) + 0.1 * sstep(0.5, 1, t) * Math.abs(c);
     };
-    const thighModF = (sg) => (t, c, s2) => {
+    const thighModF = (sg) => {
+      const b = thighModB(sg);
+      return (t, c, s2) => {
+        const lat = sg * s2;
+        // fat over the outer and inner thigh and above the front of the knee
+        return 1 + defK * (b(t, c, s2) - 1) + fatPad * (0.1 * (1 - sstep(0.0, 0.4, t)) * (0.6 + 0.4 * pos0(lat)) + 0.06 * G(t, 0.3, 0.16) * pos0(lat) + 0.07 * G(t, 0.2, 0.18) * pos0(-lat) + 0.035 * G(t, 0.8, 0.1) * pos0(c));
+      };
+    };
+    const thighModB = (sg) => (t, c, s2) => {
       const lat = sg * s2;
       return 1 + 0.07 * G(t, 0.36, 0.24) * pos0(c) + 0.05 * G(t, 0.3, 0.25) * pos0(-c) + 0.02 * G(t, 0.3, 0.2) * Math.abs(s2)
         + 0.04 * G(t, 0.22, 0.2) * pos0(lat) + 0.05 * G(t, 0.12, 0.14) * pos0(-lat)
         + 0.07 * G(t, 0.84, 0.09) * pos0(-lat) * (0.4 + 0.6 * pos0(c))
         + 0.04 * sstep(0.86, 1, t) * Math.abs(s2);
     };
-    const shinModF = (sg) => (t, c, s2) => {
+    const shinModF = (sg) => { const b = shinModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1) + 0.03 * fatPad * G(t, 0.3, 0.2); };
+    const shinModB = (sg) => (t, c, s2) => {
       const lat = sg * s2;
       return 1 + 0.17 * G(t, 0.26, 0.15) * pos0(-c) + 0.05 * G(t, 0.3, 0.12) * pos0(-c) * pos0(-lat) + 0.03 * G(t, 0.2, 0.12) * pos0(-c) * pos0(lat)
         + 0.03 * G(t, 0.55, 0.12) * pos0(-c)
