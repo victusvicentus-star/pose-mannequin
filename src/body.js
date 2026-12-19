@@ -31,7 +31,7 @@ const HEAD_ABS = [0.175, 0.19, 0.20, 0.205, 0.212, 0.22, 0.22, 0.22, 0.22];
 const LEG_K = [0.78, 0.86, 0.91, 0.95, 0.99, 1, 1, 1, 0.98];
 const TORSO_K = [1.12, 1.08, 1.05, 1.02, 1, 1, 1, 1, 0.98];
 const ARM_K = [0.82, 0.88, 0.92, 0.96, 0.99, 1, 1, 1, 0.98];
-const THIN_K = [0.74, 0.78, 0.82, 0.88, 0.96, 1, 1, 1, 0.98];
+const THIN_K = [1.0, 0.9, 0.84, 0.87, 0.96, 1, 1, 1, 0.98];
 
 export function computeDims(p) {
   const age = p.age;
@@ -49,10 +49,13 @@ export function computeDims(p) {
     spine: 0.19 * tk, chest: 0.29 * tk, neck: 0.07 * p.neck, headUp: 0.19 * hk,
   };
   const rawH = raw.footH + raw.shin + raw.thigh + raw.hipDrop + raw.spine + raw.chest + raw.neck + raw.headUp;
-  const s = H / rawH;
+  // the head keeps its real size for the age (a toddler is about 4.5 heads tall, an adult about 7.5 to 8,
+  // Simblet, Poses / Drawing the Pelvis); the rest of the body fills the remaining height
+  const hS = hk * (lerp(H_M[6], H_F[6], p.sex) / 1.69) * Math.pow(p.height, 0.4);
+  const s = (H - raw.headUp * hS) / (rawH - raw.headUp);
   const thin = interp(THIN_K, age);
   const d = {
-    s, H, sx, dimo, age, tk, hk, hs, thin, fs: p.foot * thin,
+    s, H, sx, dimo, age, tk, hk, hS, hs, thin, fs: p.foot * thin,
     v: s * thin,
     footH: raw.footH * s, shin: raw.shin * s, thigh: raw.thigh * s, hipDrop: raw.hipDrop * s,
     spine: raw.spine * s, chest: raw.chest * s, neck: raw.neck * s,
@@ -64,8 +67,8 @@ export function computeDims(p) {
   };
   d.root = d.footH + d.shin + d.thigh + d.hipDrop;
   d.head = {
-    rx: 0.076 * hk * s * lerp(1.03, 0.97, sx), ry: 0.11 * hk * s, rz: 0.092 * hk * s,
-    cy: 0.08 * hk * s,
+    rx: 0.076 * hS * lerp(1.03, 0.97, sx), ry: 0.11 * hS, rz: 0.092 * hS,
+    cy: 0.08 * hS,
   };
   return d;
 }
@@ -102,7 +105,7 @@ export function torsoProfile(p, d) {
     b *= 1 + (p.glutes - 1) * W_GLUT[i];
     const w = 1 + (p.waist - 1) * W_WAIST[i];
     x *= w; f *= w; b *= w;
-    f += p.belly * 0.06 * W_BELLY[i];
+    f += (p.belly * 0.06 + 0.035 * (1 - sstep(3, 8, d.age))) * W_BELLY[i];
     const c = 1 + (p.chest - 1) * W_CHEST[i];
     x *= c; f *= c; b *= c;
     x += 0.018 * mb * W_BACK[i];
@@ -654,7 +657,7 @@ export class Figure {
       }
       this._mesh(hg, 'head', [0, hd.cy, 0]);
     }
-    this.markerMesh = this._mesh(ellipsoid(0.011 * d.hk * s, 0.02 * d.hk * s, 0.016 * d.hk * s, 12, 8), 'head', [0, hd.cy - 0.012 * d.hk * s, hd.rz * 0.97]);
+    this.markerMesh = this._mesh(ellipsoid(0.011 * d.hS, 0.02 * d.hS, 0.016 * d.hS, 12, 8), 'head', [0, hd.cy - 0.012 * d.hS, hd.rz * 0.97]);
     this.markerMesh.visible = this.marker;
     this.markerMesh.userData.noPick = true;
     // arms and legs

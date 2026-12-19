@@ -108,6 +108,50 @@ export const BODY_POSES = [
       hip: { x: -8, z: 4 }, knee: { x: 14 }, shoulder: { x: 10, z: 6 }, elbow: { x: -28 },
     }, hands: 'relaxed',
   },
+  // poses after the photographs in Simblet, The Body and Balance / Poses
+  {
+    id: 'contra', ja: '片足重心', en: 'Weight on one leg',
+    joints: {
+      hips: { z: -6 }, spine: { z: 3 }, chest: { z: 7 }, head: { z: -4 },
+      hipL: { z: -2 }, hipR: { x: -12, z: 10 }, kneeR: { x: 22 }, ankleR: { x: 12 },
+      shoulderL: { z: 6 }, shoulderR: { z: 10, x: 4 }, elbow: { x: -12 },
+    }, hands: 'relaxed',
+  },
+  {
+    id: 'hugknees', ja: 'ひざを抱える', en: 'Hug knees',
+    joints: {
+      hip: { x: -135, z: 6 }, knee: { x: 132 }, ankle: { x: 5 }, spine: { x: 24 }, chest: { x: 16 }, neck: { x: 20 }, head: { x: 24 },
+      shoulder: { x: -68, z: -4, y: -35 }, elbow: { x: -95 }, wrist: { x: 10 },
+    }, hands: 'relaxed',
+  },
+  {
+    id: 'foldfwd', ja: '前に伏せる', en: 'Fold forward (kneel)',
+    joints: {
+      hips: { x: 85 }, hip: { x: -130, z: 8 }, knee: { x: 145 }, ankle: { x: 45 }, spine: { x: 20 }, chest: { x: 10 }, head: { x: -5 },
+      shoulder: { x: -175, z: 8 }, elbow: { x: -2 },
+    }, hands: 'open',
+  },
+  {
+    id: 'prone', ja: 'うつ伏せ（ひじ）', en: 'Lie face down (elbows)',
+    joints: {
+      hips: { x: 88 }, spine: { x: -18 }, chest: { x: -18 }, neck: { x: -15 }, head: { x: -20 },
+      shoulder: { x: -30, z: 12 }, elbow: { x: -95 }, ankle: { x: 40 },
+    }, hands: 'relaxed',
+  },
+  {
+    id: 'supine', ja: '仰向け', en: 'Lie on back',
+    joints: {
+      hips: { x: -88 }, head: { y: 20, x: 4 }, shoulder: { z: 14 }, elbow: { x: -14 },
+      hipL: { x: -45, z: 4 }, kneeL: { x: 85 }, ankleL: { x: 10 }, hipR: { z: 6 }, ankleR: { x: 25 },
+    }, hands: 'relaxed',
+  },
+  {
+    id: 'armsup', ja: '両手を上げる', en: 'Both arms up',
+    joints: {
+      shoulder: { x: -170, z: 10 }, elbow: { x: -6 }, chest: { x: -6 }, head: { x: -25 },
+      hipR: { x: -40 }, kneeR: { x: 70 }, ankle: { x: 35 },
+    }, hands: 'grip',
+  },
 ];
 
 // curl angles per finger [MCP, PIP, DIP] in degrees
