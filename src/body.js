@@ -513,7 +513,51 @@ export class Figure {
     const nl = d.neck;
     this._mesh(limbGeometry(nl + 0.045 * v, (t) => neckR * (0.9 + 0.12 * (1 - t) + 0.2 * Math.max(0, 1 - t / 0.3) ** 2), { up: true, capA: 0.3, capB: 0.2, seg: 40, n: 20 }), 'neck', [0, -0.045 * v, 0]);
     const hd = d.head;
-    this._mesh(headGeometry(hd.rx, hd.ry, hd.rz), 'head', [0, hd.cy, 0]);
+    {
+      // skull egg, wider at the back; jaw angle and chin carved into the same surface (male squarer, female pointed)
+      const hg = headGeometry(hd.rx, hd.ry, hd.rz, 40, 48);
+      const P = hg.attributes.position, mj = 1 - sx;
+      const G2 = (x, m, w) => Math.exp(-((x - m) * (x - m)) / (2 * w * w));
+      for (let i = 0; i < P.count; i++) {
+        const nx = P.getX(i) / hd.rx, ny = P.getY(i) / hd.ry, nz = P.getZ(i) / hd.rz;
+        const rr = Math.hypot(nx, nz) || 1, cx = Math.abs(nx) / rr, cz = nz / rr;
+        let f = 1
+          + lerp(0.03, 0.1, mj) * G2(ny, -0.6, 0.16) * cx * cx * (0.4 + 0.6 * Math.max(0, cz + 0.3))
+          + lerp(0.1, 0.13, mj) * G2(ny, -0.78, 0.11) * Math.pow(Math.max(0, cz), lerp(6, 3, mj))
+          + 0.04 * G2(ny, 0.05, 0.3) * Math.max(0, -cz)
+          - 0.035 * G2(ny, 0.3, 0.18) * Math.pow(cx, 4) * Math.max(0, cz + 0.5);
+        P.setX(i, P.getX(i) * f); P.setZ(i, P.getZ(i) * f);
+      }
+      hg.computeVertexNormals();
+      const N = hg.attributes.normal, key = new Map();
+      for (let i = 0; i < P.count; i++) {
+        const k = P.getX(i).toFixed(5) + ',' + P.getY(i).toFixed(5) + ',' + P.getZ(i).toFixed(5);
+        if (!key.has(k)) key.set(k, []);
+        key.get(k).push(i);
+      }
+      for (const ids of key.values()) if (ids.length > 1) {
+        let x = 0, y = 0, z = 0;
+        for (const i of ids) { x += N.getX(i); y += N.getY(i); z += N.getZ(i); }
+        const l = Math.hypot(x, y, z) || 1;
+        for (const i of ids) N.setXYZ(i, x / l, y / l, z / l);
+      }
+      this._mesh(hg, 'head', [0, hd.cy, 0]);
+    }
+    {
+      // Simblet, The Head: square heavy jaw in men, pointed chin in women; ears sit between brow and nose base;
+      // sternocleidomastoid runs from behind the ear to the pit of the throat; Adam's apple in men
+      const mj = 1 - sx;
+      for (const sg of [1, -1]) {
+        const ear = this._mesh(ellipsoid(hd.rx * 0.07, hd.ry * 0.2, hd.rz * 0.13, 14, 12), 'head', [sg * hd.rx * 0.97, hd.cy - hd.ry * 0.06, -hd.rz * 0.06]);
+        ear.rotation.y = sg * 0.35;
+        const sc = this._mesh(ellipsoid(neckR * 0.17, nl * 0.5, neckR * 0.15, 14, 16), 'neck', [sg * neckR * 0.6, nl * 0.5, neckR * 0.5]);
+        sc.rotation.z = -sg * 0.38;
+        sc.rotation.x = -0.28;
+        sc.scale.setScalar(0.6 + 0.4 * mj);
+      }
+      const am = mj * sstep(12, 18, d.age);
+      if (am > 0.6) this._mesh(ellipsoid(neckR * 0.1 * am, neckR * 0.14 * am, neckR * 0.1 * am, 12, 10), 'neck', [0, nl * 0.42, neckR * 0.95]);
+    }
     this.markerMesh = this._mesh(ellipsoid(0.011 * d.hk * s, 0.02 * d.hk * s, 0.016 * d.hk * s, 12, 8), 'head', [0, hd.cy - 0.012 * d.hk * s, hd.rz * 0.97]);
     this.markerMesh.visible = this.marker;
     this.markerMesh.userData.noPick = true;
