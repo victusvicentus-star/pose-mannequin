@@ -217,6 +217,9 @@ export class Figure {
     holder.add(joint);
     (parent ? this.j[parent] : this.group).add(holder);
     if (rest) holder.rotation.set(rest[0], side < 0 ? -rest[1] : rest[1], side < 0 ? -rest[2] : rest[2]);
+    // optional twist about the bone's own length, applied first (the thumb is turned about a quarter turn
+    // so it bends across the palm like the fingers do)
+    if (rest && rest[3]) holder.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), side < 0 ? -rest[3] : rest[3]));
     this.defs[name] = { name, base, side, parent, holder, joint, off };
     this.j[name] = joint;
   }
@@ -242,7 +245,7 @@ export class Figure {
         const k = (n) => (isT ? 't' : 'f') + n;
         A(f + S + '1', 'wrist' + S, k(1), sg,
           (d) => (isT ? [-sg * 0.012 * d.hs * d.s, -0.035 * d.hs * d.s, zo * d.hs * d.s] : [0, -d.palm, zo * d.hs * d.s]),
-          isT ? [-0.5, 0, -0.35] : null);
+          isT ? [-0.5, 0, -0.35, -1.3] : null);
         A(f + S + '2', f + S + '1', k(2), sg, (d) => [0, -lens[0] * d.hs * d.s, 0]);
         A(f + S + '3', f + S + '2', k(3), sg, (d) => [0, -lens[1] * d.hs * d.s, 0]);
       });
@@ -938,7 +941,7 @@ export class Figure {
           let r0 = rad * hsz * TP[k - 1];
           let r1 = rad * hsz * TP[k];
           // the thumb's first bone lies inside the fleshy thumb pad: thick at the wrist, narrowing to the knuckle
-          if (f === 'thumb' && k === 1) { r0 = rad * hsz * 1.7; r1 = rad * hsz * 1.08; }
+          if (f === 'thumb' && k === 1) { r0 = rad * hsz * 1.3; r1 = rad * hsz * 1.02; }
           const lenK = Math.max(len - (r1 + r0) * 0.25, 0.004);
           const geo = limbGeometry(lenK, (t) => lerp(r0, r1, t) * (1 + 0.07 * Math.sin(Math.PI * t) * (k === 3 ? 0.4 : 1)), { capA: 1, capB: 1, n: 6, seg: 16 });
           geo.scale(0.84, 1, 0.94);

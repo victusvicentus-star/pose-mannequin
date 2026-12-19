@@ -157,9 +157,9 @@ export const BODY_POSES = [
 // curl angles per finger [MCP, PIP, DIP] in degrees
 export const HAND_POSES = [
   { id: 'open', ja: '開く', en: 'Open', spread: 7, index: [0, 0, 0], middle: [0, 0, 0], ring: [0, 0, 0], pinky: [0, 0, 0], thumb: [0, 0, 0], thumbSpread: 18 },
-  { id: 'relaxed', ja: 'ゆるく', en: 'Relaxed', spread: 3, index: [16, 22, 12], middle: [20, 26, 14], ring: [26, 30, 16], pinky: [30, 32, 18], thumb: [-5, 12, 12], thumbSpread: -22, thumbTwist: 0 },
-  { id: 'fist', ja: 'こぶし', en: 'Fist', spread: 0, index: [88, 98, 62], middle: [90, 100, 64], ring: [92, 100, 64], pinky: [92, 98, 62], thumb: [-29, 80, 26], thumbSpread: -6, thumbTwist: -30 },
-  { id: 'point', ja: '指さし', en: 'Point', spread: 0, index: [4, 2, 2], middle: [90, 100, 64], ring: [92, 100, 64], pinky: [92, 98, 62], thumb: [-4, 34, 74], thumbSpread: -28, thumbTwist: -30 },
-  { id: 'peace', ja: 'ピース', en: 'Peace', spread: 14, index: [2, 2, 2], middle: [2, 2, 2], ring: [92, 100, 64], pinky: [92, 98, 62], thumb: [-5, 29, 59], thumbSpread: -45, thumbTwist: -30 },
-  { id: 'grip', ja: 'つかむ', en: 'Grip', spread: 0, index: [52, 60, 38], middle: [56, 62, 40], ring: [60, 64, 40], pinky: [64, 66, 40], thumb: [15, 8, 8], thumbSpread: -30, thumbTwist: 16 },
+  { id: 'relaxed', ja: 'ゆるく', en: 'Relaxed', spread: 3, index: [16, 22, 12], middle: [20, 26, 14], ring: [26, 30, 16], pinky: [30, 32, 18], thumb: [5, 15, 15], thumbSpread: 5, thumbTwist: 0 },
+  { id: 'fist', ja: 'こぶし', en: 'Fist', spread: 0, index: [88, 98, 62], middle: [90, 100, 64], ring: [92, 100, 64], pinky: [92, 98, 62], thumb: [-13, 80, 25], thumbSpread: 31, thumbTwist: -23 },
+  { id: 'point', ja: '指さし', en: 'Point', spread: 0, index: [4, 2, 2], middle: [90, 100, 64], ring: [92, 100, 64], pinky: [92, 98, 62], thumb: [7, 78, 12], thumbSpread: 22, thumbTwist: -8 },
+  { id: 'peace', ja: 'ピース', en: 'Peace', spread: 14, index: [2, 2, 2], middle: [2, 2, 2], ring: [92, 100, 64], pinky: [92, 98, 62], thumb: [51, 15, 64], thumbSpread: -26, thumbTwist: 26 },
+  { id: 'grip', ja: 'つかむ', en: 'Grip', spread: 0, index: [52, 60, 38], middle: [56, 62, 40], ring: [60, 64, 40], pinky: [64, 66, 40], thumb: [33, -2, 3], thumbSpread: 9, thumbTwist: 29 },
 ];
