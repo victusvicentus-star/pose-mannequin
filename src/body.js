@@ -364,7 +364,7 @@ export class Figure {
       this.setEuler(f + S + '3', 0, 0, -sg * c[2]);
     });
     const t = preset.thumb || [0, 0, 0];
-    this.setEuler('thumb' + S + '1', -(preset.thumbSpread || 0), 0, -sg * t[0]);
+    this.setEuler('thumb' + S + '1', -(preset.thumbSpread || 0), sg * (preset.thumbTwist || 0), -sg * t[0]);
     this.setEuler('thumb' + S + '2', 0, 0, -sg * t[1]);
     this.setEuler('thumb' + S + '3', 0, 0, -sg * t[2]);
     this.group.updateMatrixWorld(true);
@@ -660,7 +660,7 @@ export class Figure {
         const y = y0 + jj * h, [pr, zc, fs] = rowData(y);
         return (x, z) => core(x, y, z, pr, zc, fs);
       }, (x, y, z) => {
-        const e = 0.35 * h;
+        const e = 0.9 * h;
         const a = sdf(x + e, y - e, z - e), b = sdf(x - e, y - e, z + e), c = sdf(x - e, y + e, z - e), dd = sdf(x + e, y + e, z + e);
         return [a - b - c + dd, -a - b + c + dd, -a + b - c + dd];
       }, x0, y0, z0, h, nx, ny, nz);
@@ -899,8 +899,10 @@ export class Figure {
         for (let k = 1; k <= 3; k++) {
           const len = lens[k - 1] * hsz;
           const TP = [1, 0.93, 0.85, 0.74];
-          const r0 = rad * hsz * TP[k - 1];
-          const r1 = rad * hsz * TP[k];
+          let r0 = rad * hsz * TP[k - 1];
+          let r1 = rad * hsz * TP[k];
+          // the thumb's first bone lies inside the fleshy thumb pad: thick at the wrist, narrowing to the knuckle
+          if (f === 'thumb' && k === 1) { r0 = rad * hsz * 1.7; r1 = rad * hsz * 1.08; }
           const lenK = Math.max(len - (r1 + r0) * 0.25, 0.004);
           const geo = limbGeometry(lenK, (t) => lerp(r0, r1, t) * (1 + 0.07 * Math.sin(Math.PI * t) * (k === 3 ? 0.4 : 1)), { capA: 1, capB: 1, n: 6, seg: 16 });
           geo.scale(0.84, 1, 0.94);
