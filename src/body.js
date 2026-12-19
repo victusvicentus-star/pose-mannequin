@@ -120,7 +120,7 @@ export function torsoProfile(p, d) {
   const cx = smoothCurve(rx), cf = smoothCurve(zf), cb = smoothCurve(zb);
   // spinal curves (Simblet, The Spine Bones): hollow lumbar curve, deeper with the more tilted female pelvis,
   // and a gently rounded thoracic curve
-  const Lc = lerp(0.15, 0.22, d.sx), Tc = 0.07;
+  const Lc = lerp(0.15, 0.22, d.sx) + 0.03 * Math.max(0, p.glutes - 1) * d.sx, Tc = 0.07;
   const G = (x, m, w) => Math.exp(-((x - m) * (x - m)) / (2 * w * w));
   return (yAbs) => {
     const yn = yAbs / d.u;
@@ -551,6 +551,8 @@ export class Figure {
       // buttocks: gluteus maximus under the surface fat, with a crisp fold beneath
       const gy = -0.045 * u, pg = prof(gy);
       const gk = Math.max(0.5, p.glutes) * (0.8 + 0.3 * sx) * (1 + p.fat * 0.12);
+      const chX = 0.057 * v, chY = gy - 0.008 * v - 0.014 * v * sag - 0.012 * v * Math.max(0, gk - 1);
+      const chZ = -pg.zb * (0.74 - 0.05 * sag), chRx = 0.064 * v * (0.72 + 0.28 * gk), chRy = 0.074 * v * (0.86 + 0.24 * gk), chRz = 0.036 * v * (0.62 + 0.33 * gk);
       // breasts over ribs 2 to 6, lower and flatter above with age; pecs in men
       const femSx = sx * sx;
       const bustAge = sstep(9, 17, d.age);
@@ -572,7 +574,17 @@ export class Figure {
         for (const sg of [1, -1]) F([sg * (pf.rx + hF * 0.8 - rF), yF + 0.01 * v, -pf.zb * 0.05], [rF, 0.085 * v, 0.08 * v], 0.08 * v, 0.07 * v);
       }
       for (const sg of [1, -1]) {
-        F([sg * 0.052 * v, gy - 0.008 * v - 0.014 * v * sag, -pg.zb * (0.74 - 0.05 * sag)], [0.064 * v * (0.7 + 0.3 * gk), 0.074 * v * (0.85 + 0.15 * gk), 0.036 * v * (0.55 + 0.45 * gk)], 0.075 * v * (0.7 + 0.3 * gk), 0.035 * v);
+        F([sg * chX, chY, chZ], [chRx, chRy, chRz], 0.13 * v * (0.75 + 0.25 * gk), 0.03 * v, [0, sg * 0.12, sg * 0.32]);
+        if (sg > 0) {
+          // one soft layer of surface fat over both buttocks: the lower back flows into them without a crease
+          const yP = chY + chRy * 0.25, pp = prof(yP);
+          F([0, yP, chZ * 0.78], [chX + chRx * 0.95, chRy * 1.25, chRz * (0.75 + 0.3 * sx)], 0.11 * v, 0.03 * v);
+        }
+        {
+          // gluteus medius under the iliac crest: fills the top and outer side of the buttock (Simblet, The Hip and Thigh)
+          const yM = chY + chRy * 0.75, pm = prof(yM), mk = 0.6 + 0.4 * gk;
+          F([sg * pm.rx * 0.74, yM, -pm.zb * 0.12], [pm.rx * 0.32 * mk, 0.065 * v * mk, pm.zb * 0.5], 0.09 * v, 0.07 * v, [0, 0, -sg * 0.2]);
+        }
         if (bustR > 0.003) F([sg * pb.rx * 0.40, yB - 0.004 * v, pb.zf * 0.6 + lean(yB)], [bustR * 1.12, bustR * 1.1, bustR * 0.9], 0.03 * v, 0.006 * v, [0, sg * 0.2, 0]);
         if (pecR > 0.003) {
           // pectoralis major: a broad plate from the sternum out to the armpit, crisp lower border
@@ -608,7 +620,8 @@ export class Figure {
         return smin(D, e, kk);
       };
       const tMods = [thighModF(1), thighModF(-1)];
-      const kThigh = 0.075 * v, tRmax = thighR(0.15) * thighK * 1.35;
+      const rearFill = 0.14 * Math.max(0, p.glutes - 1) * sx;
+      const kThigh = 0.075 * v, tRmax = thighR(0.15) * thighK * (1.35 + rearFill);
       const thighD = (sg, x, y, z, D) => {
         const X = x - sg * d.hipW, r = Math.sqrt(X * X + z * z) || 1e-6;
         if (r - tRmax > D + kThigh) return 1e9;
@@ -617,12 +630,23 @@ export class Figure {
         // above mid-thigh the thigh is a smooth taper from the hip down (no muscle bulge then dip under the hip)
         const tt = Math.max(t, 0.42);
         let R = thighR(tt) * thighK * tMods[sg > 0 ? 0 : 1](tt, z / r, X / r) * lerp(1.016, 0.982, sstep(0.47, 0.58, t));
-        if (t < 0.42) R *= 1 + 0.06 * sstep(0.42, 0.08, t);
+        if (t < 0.42) R *= 1 + 0.06 * sstep(0.42, 0.08, t) + rearFill * sstep(0.5, 0.15, t) * Math.max(0, -z / r);
         if (t >= 0.12) return r - R;
         // rounded top inside the hip: an ellipsoid cap, closed above
         const H = 0.34 * d.thigh, dy = (0.12 - t) * d.thigh;
         const p0 = r / R, p1 = dy / H, q0 = r / (R * R), q1 = dy / (H * H), k0 = Math.sqrt(p0 * p0 + p1 * p1), k1 = Math.sqrt(q0 * q0 + q1 * q1);
         return k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -R;
+      };
+      // cuts carved out of the surface: the cleft between the buttocks and the two dimples above it
+      const mkCut = (c, r, k) => ({ c, r, k, rmax: Math.max(...r), rmin: Math.min(...r) });
+      const yDim = chY + chRy * 1.3, pDim = prof(yDim);
+      const cuts = [
+        mkCut([0, chY - 0.065 * v, chZ - chRz * 0.4], [0.0065 * v, chRy * 0.88, chRz * 1.4], 0.03 * v),
+      ];
+      const cutSD = (f, x, y, z) => {
+        const lx = (x - f.c[0]) / f.r[0], ly = (y - f.c[1]) / f.r[1], lz = (z - f.c[2]) / f.r[2];
+        const k0 = Math.sqrt(lx * lx + ly * ly + lz * lz), ax = lx / f.r[0], ay = ly / f.r[1], az = lz / f.r[2], k1 = Math.sqrt(ax * ax + ay * ay + az * az);
+        return k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -f.rmin;
       };
       const core = (x, y, z, pr, zc, fs) => {
         const zz = z - zc, rz = zz > 0 ? pr.zf : pr.zb;
@@ -633,6 +657,11 @@ export class Figure {
         D = smax(D, y - yTop, 0.02 * v);
         for (let i = 0; i < fs.length; i++) D = addForm(D, fs[i], x, y, z);
         if (y < yJ + 0.6 * d.thigh) { const T = Math.min(thighD(1, x, y, z, D), thighD(-1, x, y, z, D)); if (T < 1e8) D = smin(D, T, kThigh); }
+        for (const c of cuts) {
+          const dx = x - c.c[0], dy = y - c.c[1], dz = z - c.c[2];
+          if (Math.sqrt(dx * dx + dy * dy + dz * dz) - c.rmax > c.k) continue;
+          D = smax(D, -cutSD(c, x, y, z), c.k);
+        }
         return D;
       };
       // per-height measurements, precomputed on a fine table (profile, backward lean, forms that reach that height)
@@ -654,6 +683,7 @@ export class Figure {
       const tRm = thighR(0.15) * thighK * 1.4;
       xm = Math.max(xm, d.hipW + tRm); zf = Math.max(zf, tRm); zb = Math.max(zb, tRm);
       const h = (this._draft ? 0.015 : 0.006) * s;
+      xm += 0.03 * v; zb += 0.03 * v; zf += 0.02 * v;
       const x0 = -xm - 3 * h, z0 = -zb - 3 * h, y0 = yCut;
       const nx = Math.ceil((2 * xm + 6 * h) / h) + 1, nz = Math.ceil((zf + zb + 6 * h) / h) + 1, ny = Math.ceil((yTop + 3 * h - yCut) / h) + 1;
       const geo = surfaceNets((jj) => {
@@ -677,6 +707,8 @@ export class Figure {
           const win = sstep(-0.02 * u, 0.04 * u, y) * (1 - sstep(0.36 * u, 0.46 * u, y));
           const across = Gf(x, 0, 0.011 * v);
           groove[i] = fd * across * win * back * (1 + 0.7 * Gf(y, 0.1 * u, 0.06 * u));
+          // dimples of Venus over the back of the pelvis, either side of the flat sacral triangle (fainter with fat)
+          groove[i] += 0.0035 * v * (1 - 0.6 * Math.min(1, p.fat)) * back * Gf(y, yDim, 0.012 * v) * (Gf(x, 0.04 * v, 0.011 * v) + Gf(x, -0.04 * v, 0.011 * v));
           const lum = sstep(-0.01 * u, 0.03 * u, y) * (1 - sstep(0.3 * u, 0.4 * u, y));
           const bumps = Math.pow(0.5 + 0.5 * Math.cos((2 * Math.PI * (y - 0.01 * u)) / (0.036 * u)), 2);
           ridge[i] = 0.005 * v * Gf(x, 0, 0.006 * v) * lum * back * (0.35 + 0.65 * bumps);
@@ -716,7 +748,7 @@ export class Figure {
         });
         const bendL = hipBend(1), bendR = hipBend(-1);
         // bending forward (spine or hips) flattens the hollow of the lower back (Simblet, The Spine)
-        const Lc = lerp(0.15, 0.22, sx);
+        const Lc = lerp(0.15, 0.22, sx) + 0.03 * Math.max(0, p.glutes - 1) * sx;
         const lumbar = morph((i) => {
           const y = P0.getY(i), nz = N1.getZ(i), yn = y / u;
           const g = Lc * Math.exp(-((yn - 0.1) * (yn - 0.1)) / (2 * 0.055 * 0.055));
@@ -752,7 +784,7 @@ export class Figure {
       }
       // skin weights: pelvis -> lumbar -> ribcage, blended so bending the spine stretches the waist smoothly
       const P = geo.attributes.position, nv = P.count;
-      const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
+      const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), NW = geo.attributes.normal;
       for (let i = 0; i < nv; i++) {
         const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
         const a = sstep(0.0 * u, 0.11 * u, y), b = sstep(0.14 * u, 0.25 * u, y);
@@ -760,7 +792,11 @@ export class Figure {
         // so sitting and crouching tuck the buttocks under instead of leaving them hanging behind
         const side = sstep(0.004 * v, 0.045 * v, Math.abs(x));
         const low = 1 - sstep(-0.13 * u, -0.03 * u, y);
-        const wt = lerp(Math.min(0.95, side * low * (z < 0 ? 0.6 : 0.45)), 1, sstep(-d.hipDrop + 0.01 * s, -d.hipDrop - 0.1 * s, y));
+        const wOld = lerp(Math.min(0.95, side * low * (z < 0 ? 0.6 : 0.45)), 1, sstep(-d.hipDrop + 0.01 * s, -d.hipDrop - 0.1 * s, y));
+        const yFold = chY - chRy * 0.85;
+        const wBack = sstep(yFold + 0.03 * v, yFold - 0.07 * v, y) * side;
+        const backK = sstep(0.15, -0.45, NW.getZ(i)) * (1 - sstep(chX + chRx * 1.1, chX + chRx * 1.6, Math.abs(x)));
+        const wt = lerp(wOld, wBack, backK);
         if (wt > 0) {
           // pelvis -> half-turn helper -> thigh, so a deep hip bend never averages the full angle (no pinching)
           const L = wt, hw = L < 0.5 ? 2 * L : 2 - 2 * L, tw = Math.max(0, 2 * L - 1);
