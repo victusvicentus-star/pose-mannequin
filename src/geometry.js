@@ -200,3 +200,105 @@ export function sculptUnion(geo, forms) {
   geo.computeVertexNormals();
   return geo;
 }
+
+// Surface nets: build one smooth closed mesh from a signed distance function sampled on a grid.
+// rowFn(j) returns f(x, z) for grid row j (y = y0 + j*h) so per-height work is done once per row;
+// grad(x, y, z) returns an (unnormalised) gradient used for smooth normals.
+export function surfaceNets(rowFn, grad, x0, y0, z0, h, nx, ny, nz) {
+  // narrow band: sample a coarse grid first and evaluate the exact function only near the surface
+  const S = 3, cx = Math.ceil((nx - 1) / S) + 1, cy = Math.ceil((ny - 1) / S) + 1, cz = Math.ceil((nz - 1) / S) + 1;
+  const CV = new Float32Array(cx * cy * cz);
+  for (let J = 0; J < cy; J++) {
+    const f = rowFn(J * S);
+    for (let K = 0; K < cz; K++) for (let I = 0; I < cx; I++) CV[I + cx * (J + cy * K)] = f(x0 + I * S * h, z0 + K * S * h);
+  }
+  const band = S * h * 1.9;
+  const V = new Float32Array(nx * ny * nz);
+  const far = new Uint8Array(nx * ny * nz);
+  for (let j = 0; j < ny; j++) {
+    let f = null;
+    const J = Math.min(Math.floor(j / S), cy - 2), fy = j / S - J;
+    for (let k = 0; k < nz; k++) {
+      const z = z0 + k * h, K = Math.min(Math.floor(k / S), cz - 2), fz = k / S - K;
+      for (let i = 0; i < nx; i++) {
+        const I = Math.min(Math.floor(i / S), cx - 2), fx = i / S - I;
+        const o = I + cx * (J + cy * K);
+        const c000 = CV[o], c100 = CV[o + 1], c010 = CV[o + cx], c110 = CV[o + cx + 1];
+        const c001 = CV[o + cx * cy], c101 = CV[o + cx * cy + 1], c011 = CV[o + cx * cy + cx], c111 = CV[o + cx * cy + cx + 1];
+        const mn = Math.min(Math.abs(c000), Math.abs(c100), Math.abs(c010), Math.abs(c110), Math.abs(c001), Math.abs(c101), Math.abs(c011), Math.abs(c111));
+        const same = (c000 < 0) === (c111 < 0) && (c000 < 0) === (c100 < 0) && (c000 < 0) === (c010 < 0) && (c000 < 0) === (c110 < 0)
+          && (c000 < 0) === (c001 < 0) && (c000 < 0) === (c101 < 0) && (c000 < 0) === (c011 < 0);
+        if (same && mn > band) {
+          const a0 = c000 + (c100 - c000) * fx, a1 = c010 + (c110 - c010) * fx, a2 = c001 + (c101 - c001) * fx, a3 = c011 + (c111 - c011) * fx;
+          const b0 = a0 + (a1 - a0) * fy, b1 = a2 + (a3 - a2) * fy;
+          V[i + nx * (j + ny * k)] = b0 + (b1 - b0) * fz;
+          far[i + nx * (j + ny * k)] = 1;
+        } else {
+          if (!f) f = rowFn(j);
+          V[i + nx * (j + ny * k)] = f(x0 + i * h, z);
+        }
+      }
+    }
+  }
+  const at = (i, j, k) => V[i + nx * (j + ny * k)];
+  const cid = (i, j, k) => i + (nx - 1) * (j + (ny - 1) * k);
+  const vix = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1);
+  const pos = [];
+  const C = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
+  const E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const cv = new Float32Array(8);
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const p0 = i + nx * (j + ny * k);
+    if (far[p0] && far[p0 + 1 + nx + nx * ny]) continue;
+    let inside = 0;
+    for (let c = 0; c < 8; c++) { cv[c] = at(i + C[c][0], j + C[c][1], k + C[c][2]); if (cv[c] < 0) inside++; }
+    if (inside === 0 || inside === 8) continue;
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for (const [a, b] of E) {
+      const va = cv[a], vb = cv[b];
+      if ((va < 0) === (vb < 0)) continue;
+      const t = va / (va - vb);
+      sx += C[a][0] + (C[b][0] - C[a][0]) * t; sy += C[a][1] + (C[b][1] - C[a][1]) * t; sz += C[a][2] + (C[b][2] - C[a][2]) * t;
+      n++;
+    }
+    vix[cid(i, j, k)] = pos.length / 3;
+    pos.push(x0 + (i + sx / n) * h, y0 + (j + sy / n) * h, z0 + (k + sz / n) * h);
+  }
+  const idx = [];
+  const quad = (a, b, c, d, flip) => {
+    if (a < 0 || b < 0 || c < 0 || d < 0) return;
+    if (flip) idx.push(a, c, b, a, d, c); else idx.push(a, b, c, a, c, d);
+  };
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    if (far[i + nx * (j + ny * k)]) continue;
+    const v0 = at(i, j, k) < 0;
+    if (i < nx - 1 && j > 0 && k > 0 && j < ny - 1 && k < nz - 1 && v0 !== (at(i + 1, j, k) < 0))
+      quad(vix[cid(i, j - 1, k - 1)], vix[cid(i, j, k - 1)], vix[cid(i, j, k)], vix[cid(i, j - 1, k)], !v0);
+    if (j < ny - 1 && k > 0 && i > 0 && k < nz - 1 && i < nx - 1 && v0 !== (at(i, j + 1, k) < 0))
+      quad(vix[cid(i - 1, j, k - 1)], vix[cid(i - 1, j, k)], vix[cid(i, j, k)], vix[cid(i, j, k - 1)], !v0);
+    if (k < nz - 1 && i > 0 && j > 0 && i < nx - 1 && j < ny - 1 && v0 !== (at(i, j, k + 1) < 0))
+      quad(vix[cid(i - 1, j - 1, k)], vix[cid(i, j - 1, k)], vix[cid(i, j, k)], vix[cid(i - 1, j, k)], !v0);
+  }
+  // make the winding agree with the outward gradient
+  const P = pos;
+  let agree = 0;
+  for (let t = 0; t < idx.length; t += 3 * 37) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const g = grad(P[a], P[a + 1], P[a + 2]);
+    agree += (uy * vz - uz * vy) * g[0] + (uz * vx - ux * vz) * g[1] + (ux * vy - uy * vx) * g[2];
+  }
+  if (agree < 0) for (let t = 0; t < idx.length; t += 3) { const s = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = s; }
+  const nrm = new Float32Array(pos.length);
+  for (let i = 0; i < pos.length; i += 3) {
+    const g = grad(pos[i], pos[i + 1], pos[i + 2]);
+    const l = Math.hypot(g[0], g[1], g[2]) || 1;
+    nrm[i] = g[0] / l; nrm[i + 1] = g[1] / l; nrm[i + 2] = g[2] / l;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setIndex(idx);
+  return geo;
+}

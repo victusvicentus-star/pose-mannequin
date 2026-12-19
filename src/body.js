@@ -1,8 +1,11 @@
 import * as THREE from 'three';
-import { lerp, clamp, sstep, smoothCurve, limbGeometry, ellipsoid, headGeometry, loftGeometry, sculptUnion } from './geometry.js';
+import { lerp, clamp, sstep, smoothCurve, limbGeometry, ellipsoid, headGeometry, loftGeometry, sculptUnion, surfaceNets } from './geometry.js';
 
 const D2R = Math.PI / 180;
 export const EULER_ORDER = 'XZY';
+
+// set by the app: called after a delayed full-quality rebuild so the view can redraw
+export const FIGURE_HOOKS = { rebuilt: null };
 
 export const DEFAULT_PARAMS = {
   sex: 0.5, age: 28,
@@ -415,9 +418,16 @@ export class Figure {
     this.marker = on;
     if (this.markerMesh) this.markerMesh.visible = on;
   }
-  setParams(patch) {
+  setParams(patch, { draft = false } = {}) {
     Object.assign(this.params, patch);
-    this.rebuild();
+    // while a slider is dragged, rebuild quickly at draft quality, then in full a moment after it stops
+    clearTimeout(this._fullT);
+    if (draft) {
+      this._draft = true;
+      this.rebuild();
+      this._draft = false;
+      this._fullT = setTimeout(() => { this.rebuild(); FIGURE_HOOKS.rebuilt && FIGURE_HOOKS.rebuilt(this); }, 220);
+    } else this.rebuild();
   }
 
   rebuild() {
@@ -475,6 +485,50 @@ export class Figure {
     const calfK = legK * p.calf;
     // wide hips and a big butt sweep down into the upper thigh instead of overhanging it
     const hipFill = Math.max(0, p.hips - 1) * 0.5 + Math.max(0, p.glutes - 1) * 0.08;
+    const hsz = d.hs * s;
+    const G = (t, mu, sd) => Math.exp(-(((t - mu) / sd) ** 2));
+    const pos0 = (x) => Math.max(0, x);
+    // surface forms: deltoid / biceps / triceps, forearm, quadriceps / hamstrings, calf
+    // surface forms from the anatomy plates: deltoid cap, biceps / triceps, flexor and extensor masses,
+    // quadriceps with the vastus medialis teardrop, hamstrings, gastrocnemius heads, malleoli
+    const upperModF = (sg) => { const b = upperModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1) + 0.09 * fatPad * G(t, 0.55, 0.25) * pos0(-c); };
+    const upperModB = (sg) => (t, c, s2) => {
+      const lat = sg * s2;
+      return 1 + 0.05 * G(t, 0.14, 0.13) + 0.07 * G(t, 0.2, 0.15) * pos0(lat) + 0.03 * G(t, 0.2, 0.15) * pos0(c)
+        + 0.07 * G(t, 0.42, 0.2) * pos0(c) + 0.06 * G(t, 0.42, 0.22) * pos0(-c)
+        - 0.03 * G(t, 0.52, 0.08) * pos0(lat) + 0.05 * sstep(0.82, 1, t) * Math.abs(s2);
+    };
+    const foreModF = (sg) => { const b = foreModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1); };
+    const foreModB = (sg) => (t, c, s2) => {
+      const lat = sg * s2;
+      return 1 + 0.07 * G(t, 0.15, 0.17) + 0.05 * G(t, 0.22, 0.14) * pos0(c) + 0.03 * G(t, 0.28, 0.2) * pos0(-lat)
+        - 0.16 * sstep(0.5, 1, t) * Math.abs(s2) + 0.1 * sstep(0.5, 1, t) * Math.abs(c);
+    };
+    const thighModF = (sg) => {
+      const b = thighModB(sg);
+      return (t, c, s2) => {
+        const lat = sg * s2;
+        const fill = hipFill * (1 - sstep(0.0, 0.45, t)) * (0.25 + 0.75 * pos0(lat));
+        // fat over the outer and inner thigh and above the front of the knee
+        return 1 + fill + defK * (b(t, c, s2) - 1) + fatPad * (0.1 * (1 - sstep(0.0, 0.4, t)) * (0.6 + 0.4 * pos0(lat)) + 0.06 * G(t, 0.3, 0.16) * pos0(lat) + 0.07 * G(t, 0.2, 0.18) * pos0(-lat) + 0.035 * G(t, 0.8, 0.1) * pos0(c));
+      };
+    };
+    const thighModB = (sg) => (t, c, s2) => {
+      const lat = sg * s2;
+      return 1 + 0.07 * G(t, 0.36, 0.24) * pos0(c) + 0.05 * G(t, 0.3, 0.25) * pos0(-c) + 0.02 * G(t, 0.3, 0.2) * Math.abs(s2)
+        + 0.04 * G(t, 0.22, 0.2) * pos0(lat) + 0.05 * G(t, 0.12, 0.14) * pos0(-lat)
+        + 0.07 * G(t, 0.84, 0.09) * pos0(-lat) * (0.4 + 0.6 * pos0(c))
+        + 0.04 * sstep(0.86, 1, t) * Math.abs(s2);
+    };
+    const shinModF = (sg) => { const b = shinModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1) + 0.03 * fatPad * G(t, 0.3, 0.2); };
+    const shinModB = (sg) => (t, c, s2) => {
+      const lat = sg * s2;
+      return 1 + 0.17 * G(t, 0.26, 0.15) * pos0(-c) + 0.05 * G(t, 0.3, 0.12) * pos0(-c) * pos0(-lat) + 0.03 * G(t, 0.2, 0.12) * pos0(-c) * pos0(lat)
+        + 0.03 * G(t, 0.55, 0.12) * pos0(-c)
+        + 0.025 * G(t, 0.5, 0.3) * Math.pow(pos0(c), 6) + 0.035 * G(t, 0.28, 0.16) * pos0(c) * pos0(lat) * (1 - pos0(c) * pos0(c) * 0.6)
+        - 0.05 * G(t, 0.3, 0.2) * pos0(c) - 0.1 * sstep(0.6, 1, t) * Math.abs(s2) - 0.09 * sstep(0.7, 1, t) * pos0(-c)
+        + 0.03 * (1 - sstep(0, 0.1, t)) * Math.abs(s2);
+    };
     const loft = (yN0, yN1, n, origin, k = 1) => {
       const secs = [];
       for (let i = 0; i < n; i++) {
@@ -490,14 +544,6 @@ export class Figure {
     // (Simblet, The Torso and The Torso Muscles). No separate pieces, so no seam lines or pasted edges.
     {
       const lean = (y) => { const t = y - d.spine, w = 0.03 * u; return -0.05 * (Math.sqrt(t * t + w * w) + t) / 2; };
-      const secs = [];
-      const NR = 116;
-      for (let i = 0; i < NR; i++) {
-        const yAbs = lerp(-0.122, 0.50, i / (NR - 1)) * u;
-        const pr = prof(yAbs);
-        secs.push({ y: yAbs, rx: pr.rx, zf: pr.zf, zb: pr.zb, zc: lean(yAbs) });
-      }
-      const geo = loftGeometry(secs, { seg: 132, ext0: 0.01 * v, ext1: 0.012 * v, capN: 8 });
       const forms = [];
       const F = (c, r, k, kLow, rot, radial) => forms.push({ c, r, k, kLow, rot, radial });
       // buttocks: gluteus maximus under the surface fat, with a crisp fold beneath
@@ -523,13 +569,8 @@ export class Figure {
         F([0, yN + 0.01 * v, pn.zf + hF - 0.09 * v], [0.13 * v, 0.085 * v, 0.09 * v], 0.07 * v, 0.05 * v);
         for (const sg of [1, -1]) F([sg * (pf.rx + hF * 0.8 - rF), yF + 0.01 * v, -pf.zb * 0.05], [rF, 0.085 * v, 0.08 * v], 0.08 * v, 0.07 * v);
       }
-      // the tops of the thighs grow out of the hips, so the leg meets the torso without a seam line
       for (const sg of [1, -1]) {
-        const tr = thighR(0.12) * thighK * (1 + hipFill * 0.6);
-        F([sg * d.hipW, -d.hipDrop - 0.02 * s, 0.003 * s], [tr, 0.09 * s, tr], 0.05 * v, 0.04 * v);
-      }
-      for (const sg of [1, -1]) {
-        F([sg * 0.052 * v, gy - 0.008 * v - 0.014 * v * sag, -pg.zb * (0.74 - 0.05 * sag)], [0.064 * v * (0.7 + 0.3 * gk), 0.074 * v * (0.85 + 0.15 * gk), 0.036 * v * (0.55 + 0.45 * gk)], 0.075 * v * (0.7 + 0.3 * gk), 0.014 * v);
+        F([sg * 0.052 * v, gy - 0.008 * v - 0.014 * v * sag, -pg.zb * (0.74 - 0.05 * sag)], [0.064 * v * (0.7 + 0.3 * gk), 0.074 * v * (0.85 + 0.15 * gk), 0.036 * v * (0.55 + 0.45 * gk)], 0.075 * v * (0.7 + 0.3 * gk), 0.035 * v);
         if (bustR > 0.003) F([sg * pb.rx * 0.40, yB - 0.004 * v, pb.zf * 0.6 + lean(yB)], [bustR * 1.12, bustR * 1.1, bustR * 0.9], 0.03 * v, 0.006 * v, [0, sg * 0.2, 0]);
         if (pecR > 0.003) {
           // pectoralis major: a broad plate from the sternum out to the armpit, crisp lower border
@@ -540,7 +581,85 @@ export class Figure {
         F([sg * 0.078 * v, ySc, -ps.zb + rzS * (1 - 0.45 * kb) + lean(ySc)], [0.038 * v, 0.072 * u, rzS], 0.03 * v, 0.03 * v, [0, sg * 0.2, -sg * 0.14]);
         F([sg * 0.085 * v, yT, -0.012 * v + lean(yT)], [0.075 * v, 0.03 * v, 0.05 * v], 0.03 * v, 0.03 * v, [0, 0, -sg * 0.32]);
       }
-      sculptUnion(geo, forms);
+      // One signed-distance shape: the torso's cross-sections, every form above and both upper thighs, joined
+      // with smooth unions, then meshed in one piece. The hips flow into the thighs and the buttocks into the legs
+      // with no seams; the thigh tubes below take over where both surfaces are the same round shape.
+      const yJ = -d.hipDrop, yBot = -0.125 * u, yTop = 0.5 * u + 0.012 * v, yCut = yJ - 0.6 * d.thigh;
+      const smin = (a, b, k) => { const hh = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - hh * hh * k * 0.25; };
+      const smax = (a, b, k) => -smin(-a, -b, k);
+      const fl = forms.map((f) => {
+        const m = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(...(f.rot || [0, 0, 0]))).invert())).elements;
+        return { c: f.c, r: f.r, k: f.k, kLow: f.kLow ?? f.k, m, reach: Math.max(...f.r) + f.k, rmax: Math.max(...f.r), rmin: Math.min(...f.r), kmax: Math.max(f.k, f.kLow ?? f.k) };
+      });
+      // smooth-union one ellipsoid form into D (skipped when it is too far away to matter)
+      const addForm = (D, f, x, y, z) => {
+        const X = x - f.c[0], Y = y - f.c[1], Z = z - f.c[2];
+        if (Math.sqrt(X * X + Y * Y + Z * Z) - f.rmax > D + f.kmax) return D;
+        const m = f.m, r = f.r;
+        const lx = (m[0] * X + m[3] * Y + m[6] * Z) / r[0], ly = (m[1] * X + m[4] * Y + m[7] * Z) / r[1], lz = (m[2] * X + m[5] * Y + m[8] * Z) / r[2];
+        const k0 = Math.sqrt(lx * lx + ly * ly + lz * lz), ax = lx / r[0], ay = ly / r[1], az = lz / r[2], k1 = Math.sqrt(ax * ax + ay * ay + az * az);
+        const e = k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -f.rmin;
+        const tk = clamp((ly + 0.7) / 1.4, 0, 1), kk = f.kLow + (f.k - f.kLow) * tk * tk * (3 - 2 * tk);
+        return smin(D, e, kk);
+      };
+      const tMods = [thighModF(1), thighModF(-1)];
+      const kThigh = 0.075 * v, tRmax = thighR(0.15) * thighK * 1.35;
+      const thighD = (sg, x, y, z, D) => {
+        const X = x - sg * d.hipW, r = Math.sqrt(X * X + z * z) || 1e-6;
+        if (r - tRmax > D + kThigh) return 1e9;
+        // the thigh keeps its full upper width up into the hip (no pinch at the joint), then rounds off inside the body
+        const t = (yJ - y) / d.thigh;
+        // above mid-thigh the thigh is a smooth taper from the hip down (no muscle bulge then dip under the hip)
+        const tt = Math.max(t, 0.42);
+        let R = thighR(tt) * thighK * tMods[sg > 0 ? 0 : 1](tt, z / r, X / r) * lerp(1.016, 0.982, sstep(0.47, 0.58, t));
+        if (t < 0.42) R *= 1 + 0.06 * sstep(0.42, 0.08, t);
+        if (t >= 0.12) return r - R;
+        // rounded top inside the hip: an ellipsoid cap, closed above
+        const H = 0.34 * d.thigh, dy = (0.12 - t) * d.thigh;
+        const p0 = r / R, p1 = dy / H, q0 = r / (R * R), q1 = dy / (H * H), k0 = Math.sqrt(p0 * p0 + p1 * p1), k1 = Math.sqrt(q0 * q0 + q1 * q1);
+        return k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -R;
+      };
+      const core = (x, y, z, pr, zc, fs) => {
+        const zz = z - zc, rz = zz > 0 ? pr.zf : pr.zb;
+        const ex = x / pr.rx, ez = zz / rz, fx = ex / pr.rx, fz = ez / rz;
+        const k0 = Math.sqrt(ex * ex + ez * ez), k1 = Math.sqrt(fx * fx + fz * fz);
+        let D = k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -Math.min(pr.rx, rz);
+        D = smax(D, yBot - y, 0.05 * v);
+        D = smax(D, y - yTop, 0.02 * v);
+        for (let i = 0; i < fs.length; i++) D = addForm(D, fs[i], x, y, z);
+        if (y < yJ + 0.6 * d.thigh) { const T = Math.min(thighD(1, x, y, z, D), thighD(-1, x, y, z, D)); if (T < 1e8) D = smin(D, T, kThigh); }
+        return D;
+      };
+      // per-height measurements, precomputed on a fine table (profile, backward lean, forms that reach that height)
+      const tY0 = yJ - 0.7 * d.thigh, tY1 = 0.5 * u + 0.05 * v, tStep = 0.0008 * s;
+      const tab = [];
+      for (let y = tY0; y <= tY1 + tStep; y += tStep) {
+        const yc = clamp(y, -0.14 * u, 0.5 * u);
+        tab.push([prof(yc), lean(yc), fl.filter((f) => Math.abs(y - f.c[1]) < f.reach * 2.2)]);
+      }
+      const rowData = (y) => tab[clamp(Math.round((y - tY0) / tStep), 0, tab.length - 1)];
+      const sdf = (x, y, z) => { const [pr, zc, fs] = rowData(y); return core(x, y, z, pr, zc, fs); };
+      // grid bounds
+      let xm = 0, zf = 0, zb = 0;
+      for (let i = 0; i <= 40; i++) {
+        const yy = lerp(-0.14, 0.5, i / 40) * u, pr = prof(yy), zc = lean(yy);
+        xm = Math.max(xm, pr.rx); zf = Math.max(zf, pr.zf + zc); zb = Math.max(zb, pr.zb - zc);
+      }
+      for (const f of fl) { const R = Math.max(...f.r); xm = Math.max(xm, Math.abs(f.c[0]) + R); zf = Math.max(zf, f.c[2] + R); zb = Math.max(zb, -f.c[2] + R); }
+      const tRm = thighR(0.15) * thighK * 1.4;
+      xm = Math.max(xm, d.hipW + tRm); zf = Math.max(zf, tRm); zb = Math.max(zb, tRm);
+      const h = (this._draft ? 0.015 : 0.006) * s;
+      const x0 = -xm - 3 * h, z0 = -zb - 3 * h, y0 = yCut;
+      const nx = Math.ceil((2 * xm + 6 * h) / h) + 1, nz = Math.ceil((zf + zb + 6 * h) / h) + 1, ny = Math.ceil((yTop + 3 * h - yCut) / h) + 1;
+      const geo = surfaceNets((jj) => {
+        const y = y0 + jj * h, [pr, zc, fs] = rowData(y);
+        return (x, z) => core(x, y, z, pr, zc, fs);
+      }, (x, y, z) => {
+        const e = 0.35 * h;
+        const a = sdf(x + e, y - e, z - e), b = sdf(x - e, y - e, z + e), c = sdf(x - e, y + e, z - e), dd = sdf(x + e, y + e, z + e);
+        return [a - b - c + dd, -a - b + c + dd, -a + b - c + dd];
+      }, x0, y0, z0, h, nx, ny, nz);
       {
         // spinal furrow between the erector columns, deepest in the lumbar region; bending forward
         // flattens it and raises the spinous processes in a line, arching back deepens it (Simblet, The Spine)
@@ -562,8 +681,9 @@ export class Figure {
           const g = groove[i];
           if (g > 0) P0.setXYZ(i, P0.getX(i) - N0.getX(i) * g, P0.getY(i) - N0.getY(i) * g, P0.getZ(i) - N0.getZ(i) * g);
         }
-        geo.computeVertexNormals();
         const N1 = geo.attributes.normal;
+        const bfg = geo.clone(); bfg.computeVertexNormals();
+        const BF = bfg.attributes.normal;
         const morph = (amt) => {
           const dp = new Float32Array(nv0 * 3);
           for (let i = 0; i < nv0; i++) {
@@ -576,13 +696,14 @@ export class Figure {
           tg.computeVertexNormals();
           const dn = new Float32Array(nv0 * 3), tn = tg.attributes.normal;
           for (let i = 0; i < nv0; i++) {
-            dn[i * 3] = tn.getX(i) - N1.getX(i); dn[i * 3 + 1] = tn.getY(i) - N1.getY(i); dn[i * 3 + 2] = tn.getZ(i) - N1.getZ(i);
+            dn[i * 3] = tn.getX(i) - BF.getX(i); dn[i * 3 + 1] = tn.getY(i) - BF.getY(i); dn[i * 3 + 2] = tn.getZ(i) - BF.getZ(i);
           }
           tg.dispose();
           return [new THREE.Float32BufferAttribute(dp, 3), new THREE.Float32BufferAttribute(dn, 3)];
         };
         const flex = morph((i) => groove[i] + ridge[i]);
         const arch = morph((i) => -groove[i] * 0.9);
+        bfg.dispose();
         geo.morphAttributes.position = [flex[0], arch[0]];
         geo.morphAttributes.normal = [flex[1], arch[1]];
         geo.morphTargetsRelative = true;
@@ -620,7 +741,7 @@ export class Figure {
         // so sitting and crouching tuck the buttocks under instead of leaving them hanging behind
         const side = sstep(0.004 * v, 0.045 * v, Math.abs(x));
         const low = 1 - sstep(-0.13 * u, -0.03 * u, y);
-        const wt = Math.min(0.95, side * low * (z < 0 ? 0.6 : 0.45) + side * sstep(-0.12 * u, -0.2 * u, y) * 0.45);
+        const wt = lerp(Math.min(0.95, side * low * (z < 0 ? 0.6 : 0.45)), 1, sstep(-d.hipDrop + 0.01 * s, -d.hipDrop - 0.1 * s, y));
         si[i * 4 + 1] = 1; si[i * 4 + 2] = 2; si[i * 4 + 3] = x > 0 ? 3 : 4;
         sw[i * 4] = 1 - a - wt; sw[i * 4 + 1] = a * (1 - b); sw[i * 4 + 2] = a * b; sw[i * 4 + 3] = wt;
       }
@@ -704,50 +825,6 @@ export class Figure {
     this.markerMesh.visible = this.marker;
     this.markerMesh.userData.noPick = true;
     // arms and legs
-    const hsz = d.hs * s;
-    const G = (t, mu, sd) => Math.exp(-(((t - mu) / sd) ** 2));
-    const pos0 = (x) => Math.max(0, x);
-    // surface forms: deltoid / biceps / triceps, forearm, quadriceps / hamstrings, calf
-    // surface forms from the anatomy plates: deltoid cap, biceps / triceps, flexor and extensor masses,
-    // quadriceps with the vastus medialis teardrop, hamstrings, gastrocnemius heads, malleoli
-    const upperModF = (sg) => { const b = upperModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1) + 0.09 * fatPad * G(t, 0.55, 0.25) * pos0(-c); };
-    const upperModB = (sg) => (t, c, s2) => {
-      const lat = sg * s2;
-      return 1 + 0.05 * G(t, 0.14, 0.13) + 0.07 * G(t, 0.2, 0.15) * pos0(lat) + 0.03 * G(t, 0.2, 0.15) * pos0(c)
-        + 0.07 * G(t, 0.42, 0.2) * pos0(c) + 0.06 * G(t, 0.42, 0.22) * pos0(-c)
-        - 0.03 * G(t, 0.52, 0.08) * pos0(lat) + 0.05 * sstep(0.82, 1, t) * Math.abs(s2);
-    };
-    const foreModF = (sg) => { const b = foreModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1); };
-    const foreModB = (sg) => (t, c, s2) => {
-      const lat = sg * s2;
-      return 1 + 0.07 * G(t, 0.15, 0.17) + 0.05 * G(t, 0.22, 0.14) * pos0(c) + 0.03 * G(t, 0.28, 0.2) * pos0(-lat)
-        - 0.16 * sstep(0.5, 1, t) * Math.abs(s2) + 0.1 * sstep(0.5, 1, t) * Math.abs(c);
-    };
-    const thighModF = (sg) => {
-      const b = thighModB(sg);
-      return (t, c, s2) => {
-        const lat = sg * s2;
-        const fill = hipFill * (1 - sstep(0.0, 0.45, t)) * (0.25 + 0.75 * pos0(lat));
-        // fat over the outer and inner thigh and above the front of the knee
-        return 1 + fill + defK * (b(t, c, s2) - 1) + fatPad * (0.1 * (1 - sstep(0.0, 0.4, t)) * (0.6 + 0.4 * pos0(lat)) + 0.06 * G(t, 0.3, 0.16) * pos0(lat) + 0.07 * G(t, 0.2, 0.18) * pos0(-lat) + 0.035 * G(t, 0.8, 0.1) * pos0(c));
-      };
-    };
-    const thighModB = (sg) => (t, c, s2) => {
-      const lat = sg * s2;
-      return 1 + 0.07 * G(t, 0.36, 0.24) * pos0(c) + 0.05 * G(t, 0.3, 0.25) * pos0(-c) + 0.02 * G(t, 0.3, 0.2) * Math.abs(s2)
-        + 0.04 * G(t, 0.22, 0.2) * pos0(lat) + 0.05 * G(t, 0.12, 0.14) * pos0(-lat)
-        + 0.07 * G(t, 0.84, 0.09) * pos0(-lat) * (0.4 + 0.6 * pos0(c))
-        + 0.04 * sstep(0.86, 1, t) * Math.abs(s2);
-    };
-    const shinModF = (sg) => { const b = shinModB(sg); return (t, c, s2) => 1 + defK * (b(t, c, s2) - 1) + 0.03 * fatPad * G(t, 0.3, 0.2); };
-    const shinModB = (sg) => (t, c, s2) => {
-      const lat = sg * s2;
-      return 1 + 0.17 * G(t, 0.26, 0.15) * pos0(-c) + 0.05 * G(t, 0.3, 0.12) * pos0(-c) * pos0(-lat) + 0.03 * G(t, 0.2, 0.12) * pos0(-c) * pos0(lat)
-        + 0.03 * G(t, 0.55, 0.12) * pos0(-c)
-        + 0.025 * G(t, 0.5, 0.3) * Math.pow(pos0(c), 6) + 0.035 * G(t, 0.28, 0.16) * pos0(c) * pos0(lat) * (1 - pos0(c) * pos0(c) * 0.6)
-        - 0.05 * G(t, 0.3, 0.2) * pos0(c) - 0.1 * sstep(0.6, 1, t) * Math.abs(s2) - 0.09 * sstep(0.7, 1, t) * pos0(-c)
-        + 0.03 * (1 - sstep(0, 0.1, t)) * Math.abs(s2);
-    };
     for (const [S, sg] of [['L', 1], ['R', -1]]) {
       this._mesh(limbGeometry(d.clav, () => 0.028 * v, { up: false, capA: 1, capB: 1, n: 2, seg: 12 }), 'clav' + S, null, this.skin, [0, 0, sg * Math.PI / 2]);
       this._mesh(limbGeometry(d.upperArm, (t) => upperR(t) * armK, { seg: 44, n: 28, mod: upperModF(sg), capA: 0.62 }), 'shoulder' + S);
@@ -795,7 +872,17 @@ export class Figure {
         this._mesh(ellipsoid(re * 0.5, re * 0.6, re * 0.42, 14, 10), 'elbow' + S, [0, 0.004 * s, -re * 0.82]);
       }
       // legs
-      this._mesh(limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 48, n: 28, mod: thighModF(sg), capA: 0.6 }), 'hip' + S);
+      {
+        // the top of the thigh is part of the torso surface; this tube only carries the thigh from there to the knee
+        const tg = limbGeometry(d.thigh, (t) => thighR(t) * thighK, { seg: 48, n: 40, mod: thighModF(sg), capA: 0.6 });
+        const tp = tg.attributes.position, ix = tg.index.array, keep = [];
+        for (let q = 0; q < ix.length; q += 3) {
+          if (Math.max(tp.getY(ix[q]), tp.getY(ix[q + 1]), tp.getY(ix[q + 2])) > -0.44 * d.thigh) continue;
+          keep.push(ix[q], ix[q + 1], ix[q + 2]);
+        }
+        tg.setIndex(keep);
+        this._mesh(tg, 'hip' + S);
+      }
       this._mesh(ellipsoid(thighR(1) * thighK * 0.97, thighR(1) * thighK * 0.97, thighR(1) * thighK * 0.97, 48, 32), 'knee' + S);
       this._mesh(limbGeometry(d.shin, (t) => shinR(t) * calfK, { seg: 44, n: 28, mod: shinModF(sg) }), 'knee' + S);
       {

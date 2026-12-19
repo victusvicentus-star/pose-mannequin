@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Figure, JOINT_INFO, HINGE_AXIS, DEFAULT_PARAMS, SKIN_COLORS, limitRange } from './body.js';
+import { Figure, JOINT_INFO, HINGE_AXIS, DEFAULT_PARAMS, SKIN_COLORS, limitRange, FIGURE_HOOKS } from './body.js';
 import { solveTwoBone } from './ik.js';
 import { BODY_POSES, HAND_POSES } from './poses.js';
 import { STR } from './i18n.js';
@@ -758,11 +758,11 @@ function paneBody(f) {
       chip(t('female'), () => setSex(1), f.params.sex === 1)),
     slider({
       label: t('sex'), min: 0, max: 1, step: 0.01, value: f.params.sex, fmt: (v) => Math.round(v * 100) + '%',
-      onInput: (v) => schedule(() => { f.setParams({ sex: v }); requestRender(); }), onChange: () => { renderPanel(); commit(); },
+      onInput: (v) => schedule(() => { f.setParams({ sex: v }, { draft: true }); requestRender(); }), onChange: () => { renderPanel(); commit(); },
     }),
     slider({
       label: t('age'), min: 2, max: 90, step: 1, value: f.params.age, fmt: (v) => v + ' ' + t('years'),
-      onInput: (v) => schedule(() => { f.setParams({ age: v }); heightOut(); requestRender(); }), onChange: commit,
+      onInput: (v) => schedule(() => { f.setParams({ age: v }, { draft: true }); heightOut(); requestRender(); }), onChange: commit,
     }),
   ));
   let heightRow = null;
@@ -773,7 +773,7 @@ function paneBody(f) {
       const row = slider({
         label: t(k), min, max, step, value: f.params[k],
         fmt: k === 'height' ? () => Math.round(f.d.H * 100) + ' cm' : (v) => Math.round(v * 100) + '%',
-        onInput: (v) => schedule(() => { f.setParams({ [k]: v }); heightOut(); requestRender(); }),
+        onInput: (v) => schedule(() => { f.setParams({ [k]: v }, { draft: true }); heightOut(); requestRender(); }),
         onChange: commit,
       });
       if (k === 'height') heightRow = row;
@@ -891,5 +891,6 @@ function init() {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 }
+FIGURE_HOOKS.rebuilt = () => requestRender();
 window.__pm = { app, cam, applyCam, frameFigures, requestRender, applyPreset, BODY_POSES, HAND_POSES, THREE, camera, renderer, scene, solveTwoBone, setView, selectJoint };
 init();
