@@ -460,6 +460,21 @@ export class Figure {
     const fatPad = Math.min(1.5, p.fat) * (0.6 + 0.8 * sx) * sstep(3, 14, d.age);
     const defK = 1 - 0.55 * Math.min(1, p.fat);
     const sag = sstep(40, 85, d.age);
+    // limb sizes (also used by the torso so the thighs can grow out of the hips)
+    const mA = p.muscleArms + (1 - sx) * 0.12;
+    const mL = p.muscleLegs + (1 - sx) * 0.08;
+    const fatA = 1 + p.fat * 0.22;
+    const fatL = 1 + p.fat * 0.3;
+    const armK = p.armVol * (1 + 0.22 * mA) * fatA * lerp(1.1, 0.93, sx) * v;
+    const upperR = smoothCurve([[0, 0.046], [0.12, 0.052], [0.35, 0.049], [0.6, 0.043], [0.85, 0.038], [1, 0.0365]]);
+    const foreR = smoothCurve([[0, 0.0355], [0.18, 0.040], [0.4, 0.038], [0.75, 0.027], [1, 0.021]]);
+    const legK = (1 + 0.25 * mL) * fatL * v;
+    const thighR = smoothCurve([[0, 0.079], [0.15, 0.090], [0.45, 0.079], [0.8, 0.064], [1, 0.057]]);
+    const shinR = smoothCurve([[0, 0.0548], [0.2, 0.058], [0.38, 0.055], [0.75, 0.038], [1, 0.030]]);
+    const thighK = legK * p.thigh * lerp(1, 1.08, sx);
+    const calfK = legK * p.calf;
+    // wide hips and a big butt sweep down into the upper thigh instead of overhanging it
+    const hipFill = Math.max(0, p.hips - 1) * 0.5 + Math.max(0, p.glutes - 1) * 0.08;
     const loft = (yN0, yN1, n, origin, k = 1) => {
       const secs = [];
       for (let i = 0; i < n; i++) {
@@ -484,7 +499,7 @@ export class Figure {
       }
       const geo = loftGeometry(secs, { seg: 132, ext0: 0.01 * v, ext1: 0.012 * v, capN: 8 });
       const forms = [];
-      const F = (c, r, k, kLow, rot) => forms.push({ c, r, k, kLow, rot });
+      const F = (c, r, k, kLow, rot, radial) => forms.push({ c, r, k, kLow, rot, radial });
       // buttocks: gluteus maximus under the surface fat, with a crisp fold beneath
       const gy = -0.045 * u, pg = prof(gy);
       const gk = Math.max(0.5, p.glutes) * (0.8 + 0.3 * sx) * (1 + p.fat * 0.12);
@@ -508,8 +523,13 @@ export class Figure {
         F([0, yN + 0.01 * v, pn.zf + hF - 0.09 * v], [0.13 * v, 0.085 * v, 0.09 * v], 0.07 * v, 0.05 * v);
         for (const sg of [1, -1]) F([sg * (pf.rx + hF * 0.8 - rF), yF + 0.01 * v, -pf.zb * 0.05], [rF, 0.085 * v, 0.08 * v], 0.08 * v, 0.07 * v);
       }
+      // the tops of the thighs grow out of the hips, so the leg meets the torso without a seam line
       for (const sg of [1, -1]) {
-        F([sg * 0.052 * v, gy - 0.008 * v - 0.014 * v * sag, -pg.zb * (0.74 - 0.05 * sag)], [0.064 * v * (0.7 + 0.3 * gk), 0.074 * v * (0.85 + 0.15 * gk), 0.036 * v * (0.55 + 0.45 * gk)], 0.035 * v, 0.012 * v);
+        const tr = thighR(0.12) * thighK * (1 + hipFill * 0.6);
+        F([sg * d.hipW, -d.hipDrop - 0.02 * s, 0.003 * s], [tr, 0.09 * s, tr], 0.05 * v, 0.04 * v);
+      }
+      for (const sg of [1, -1]) {
+        F([sg * 0.052 * v, gy - 0.008 * v - 0.014 * v * sag, -pg.zb * (0.74 - 0.05 * sag)], [0.064 * v * (0.7 + 0.3 * gk), 0.074 * v * (0.85 + 0.15 * gk), 0.036 * v * (0.55 + 0.45 * gk)], 0.075 * v * (0.7 + 0.3 * gk), 0.014 * v);
         if (bustR > 0.003) F([sg * pb.rx * 0.40, yB - 0.004 * v, pb.zf * 0.6 + lean(yB)], [bustR * 1.12, bustR * 1.1, bustR * 0.9], 0.03 * v, 0.006 * v, [0, sg * 0.2, 0]);
         if (pecR > 0.003) {
           // pectoralis major: a broad plate from the sternum out to the armpit, crisp lower border
@@ -567,6 +587,29 @@ export class Figure {
         geo.morphAttributes.normal = [flex[1], arch[1]];
         geo.morphTargetsRelative = true;
       }
+      {
+        // where the thigh leaves the hip, turn the hip's shading toward the thigh's so the join reads as one surface
+        const P2 = geo.attributes.position, N2 = geo.attributes.normal;
+        const yJ = -d.hipDrop;
+        for (let i = 0; i < P2.count; i++) {
+          const x = P2.getX(i), y = P2.getY(i), z = P2.getZ(i);
+          if (y > yJ + 0.03 * s || Math.abs(x) < 0.01 * v) continue;
+          const sg = x > 0 ? 1 : -1;
+          const dx = x - sg * d.hipW, dz = z - 0.003 * s, rad = Math.hypot(dx, dz);
+          const t = clamp((yJ - y) / d.thigh, 0, 1);
+          const R = thighR(t) * thighK * 1.03;
+          const near = clamp(1 - Math.abs(rad / R - 1) / 0.3, 0, 1);
+          const w = sstep(yJ + 0.03 * s, yJ - 0.03 * s, y) * near;
+          if (w <= 0 || rad < 1e-5) continue;
+          // the thigh's own normal: radial, tipped up where the thigh widens downward
+          const dt = 0.02;
+          const slope = (thighR(Math.min(1, t + dt)) - thighR(Math.max(0, t - dt))) * thighK / (2 * dt * d.thigh);
+          const tl = Math.hypot(1, slope);
+          let nx = lerp(N2.getX(i), dx / rad / tl, w), ny = lerp(N2.getY(i), slope / tl, w), nz = lerp(N2.getZ(i), dz / rad / tl, w);
+          const l = Math.hypot(nx, ny, nz) || 1;
+          N2.setXYZ(i, nx / l, ny / l, nz / l);
+        }
+      }
       // skin weights: pelvis -> lumbar -> ribcage, blended so bending the spine stretches the waist smoothly
       const P = geo.attributes.position, nv = P.count;
       const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
@@ -576,8 +619,8 @@ export class Figure {
         // lower buttock and groin partly follow the thigh (gluteus maximus inserts on the femur),
         // so sitting and crouching tuck the buttocks under instead of leaving them hanging behind
         const side = sstep(0.004 * v, 0.045 * v, Math.abs(x));
-        const low = 1 - sstep(-0.11 * u, -0.025 * u, y);
-        const wt = side * low * (z < 0 ? 0.55 : 0.3);
+        const low = 1 - sstep(-0.13 * u, -0.03 * u, y);
+        const wt = Math.min(0.95, side * low * (z < 0 ? 0.6 : 0.45) + side * sstep(-0.12 * u, -0.2 * u, y) * 0.45);
         si[i * 4 + 1] = 1; si[i * 4 + 2] = 2; si[i * 4 + 3] = x > 0 ? 3 : 4;
         sw[i * 4] = 1 - a - wt; sw[i * 4 + 1] = a * (1 - b); sw[i * 4 + 2] = a * b; sw[i * 4 + 3] = wt;
       }
@@ -661,18 +704,6 @@ export class Figure {
     this.markerMesh.visible = this.marker;
     this.markerMesh.userData.noPick = true;
     // arms and legs
-    const mA = p.muscleArms + (1 - sx) * 0.12;
-    const mL = p.muscleLegs + (1 - sx) * 0.08;
-    const fatA = 1 + p.fat * 0.22;
-    const fatL = 1 + p.fat * 0.3;
-    const armK = p.armVol * (1 + 0.22 * mA) * fatA * lerp(1.1, 0.93, sx) * v;
-    const upperR = smoothCurve([[0, 0.046], [0.12, 0.052], [0.35, 0.049], [0.6, 0.043], [0.85, 0.038], [1, 0.0365]]);
-    const foreR = smoothCurve([[0, 0.0355], [0.18, 0.040], [0.4, 0.038], [0.75, 0.027], [1, 0.021]]);
-    const legK = (1 + 0.25 * mL) * fatL * v;
-    const thighR = smoothCurve([[0, 0.079], [0.15, 0.090], [0.45, 0.079], [0.8, 0.064], [1, 0.057]]);
-    const shinR = smoothCurve([[0, 0.0548], [0.2, 0.058], [0.38, 0.055], [0.75, 0.038], [1, 0.030]]);
-    const thighK = legK * p.thigh * lerp(1, 1.08, sx);
-    const calfK = legK * p.calf;
     const hsz = d.hs * s;
     const G = (t, mu, sd) => Math.exp(-(((t - mu) / sd) ** 2));
     const pos0 = (x) => Math.max(0, x);
@@ -696,8 +727,9 @@ export class Figure {
       const b = thighModB(sg);
       return (t, c, s2) => {
         const lat = sg * s2;
+        const fill = hipFill * (1 - sstep(0.0, 0.45, t)) * (0.25 + 0.75 * pos0(lat));
         // fat over the outer and inner thigh and above the front of the knee
-        return 1 + defK * (b(t, c, s2) - 1) + fatPad * (0.1 * (1 - sstep(0.0, 0.4, t)) * (0.6 + 0.4 * pos0(lat)) + 0.06 * G(t, 0.3, 0.16) * pos0(lat) + 0.07 * G(t, 0.2, 0.18) * pos0(-lat) + 0.035 * G(t, 0.8, 0.1) * pos0(c));
+        return 1 + fill + defK * (b(t, c, s2) - 1) + fatPad * (0.1 * (1 - sstep(0.0, 0.4, t)) * (0.6 + 0.4 * pos0(lat)) + 0.06 * G(t, 0.3, 0.16) * pos0(lat) + 0.07 * G(t, 0.2, 0.18) * pos0(-lat) + 0.035 * G(t, 0.8, 0.1) * pos0(c));
       };
     };
     const thighModB = (sg) => (t, c, s2) => {

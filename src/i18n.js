@@ -38,7 +38,7 @@ export const STR = {
     ax_bend: 'Bend', ax_side: 'Side', ax_twist: 'Twist', ax_curl: 'Curl', ax_spread: 'Spread', ax_shrug: 'Shrug',
     sex: 'Build', male: 'Male', female: 'Female', neutral: 'Neutral', age: 'Age', years: 'yr',
     height: 'Height', head: 'Head size', neck: 'Neck length', shoulders: 'Shoulder width', chest: 'Chest depth', bust: 'Bust',
-    waist: 'Waist', belly: 'Belly', hips: 'Hip width', glutes: 'Glutes', torso: 'Torso length', armLen: 'Arm length',
+    waist: 'Waist', belly: 'Belly', hips: 'Hip width', glutes: 'Butt', torso: 'Torso length', armLen: 'Arm length',
     legLen: 'Leg length', armVol: 'Arm thickness', thigh: 'Thighs', calf: 'Calves', hand: 'Hand size', foot: 'Foot size',
     muscleChest: 'Muscle (chest)', muscleBack: 'Muscle (back)', muscleArms: 'Muscle (arms)', muscleLegs: 'Muscle (legs)', fat: 'Body fat',
     g_basic: 'Basics', g_torso: 'Torso', g_limbs: 'Limbs', g_muscle: 'Muscle and fat', reset_body: 'Reset body',
