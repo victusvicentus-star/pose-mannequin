@@ -75,10 +75,10 @@ export function computeDims(p) {
 
 // Torso profile: keys at adult-scale meters measured from the pelvis joint.
 const KEY_Y = [-0.14, -0.08, -0.02, 0.06, 0.12, 0.20, 0.30, 0.40, 0.455, 0.50];
-const RX_M = [0.096, 0.134, 0.142, 0.128, 0.116, 0.126, 0.148, 0.162, 0.114, 0.052];
-const RX_F = [0.100, 0.160, 0.176, 0.142, 0.098, 0.106, 0.128, 0.140, 0.102, 0.050];
-const ZF_M = [0.070, 0.084, 0.086, 0.082, 0.080, 0.085, 0.095, 0.105, 0.080, 0.062];
-const ZF_F = [0.070, 0.088, 0.088, 0.078, 0.070, 0.076, 0.094, 0.098, 0.076, 0.058];
+const RX_M = [0.06, 0.134, 0.142, 0.128, 0.116, 0.126, 0.148, 0.162, 0.114, 0.052];
+const RX_F = [0.064, 0.160, 0.176, 0.142, 0.098, 0.106, 0.128, 0.140, 0.102, 0.050];
+const ZF_M = [0.058, 0.084, 0.086, 0.082, 0.080, 0.085, 0.095, 0.105, 0.080, 0.062];
+const ZF_F = [0.056, 0.088, 0.088, 0.078, 0.070, 0.076, 0.094, 0.098, 0.076, 0.058];
 const ZB_M = [0.074, 0.090, 0.094, 0.085, 0.078, 0.080, 0.088, 0.092, 0.074, 0.058];
 const ZB_F = [0.078, 0.102, 0.112, 0.090, 0.070, 0.074, 0.086, 0.090, 0.070, 0.054];
 const W_HIPS = [0.8, 1, 1, 0.4, 0, 0, 0, 0, 0, 0];
@@ -478,11 +478,11 @@ export class Figure {
       const secs = [];
       const NR = 116;
       for (let i = 0; i < NR; i++) {
-        const yAbs = lerp(-0.14, 0.50, i / (NR - 1)) * u;
+        const yAbs = lerp(-0.122, 0.50, i / (NR - 1)) * u;
         const pr = prof(yAbs);
         secs.push({ y: yAbs, rx: pr.rx, zf: pr.zf, zb: pr.zb, zc: lean(yAbs) });
       }
-      const geo = loftGeometry(secs, { seg: 132, ext0: 0.045 * v, ext1: 0.012 * v, capN: 8 });
+      const geo = loftGeometry(secs, { seg: 132, ext0: 0.01 * v, ext1: 0.012 * v, capN: 8 });
       const forms = [];
       const F = (c, r, k, kLow, rot) => forms.push({ c, r, k, kLow, rot });
       // buttocks: gluteus maximus under the surface fat, with a crisp fold beneath
