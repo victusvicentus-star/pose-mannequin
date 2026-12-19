@@ -447,6 +447,8 @@ export class Figure {
     }
     this.meshes = [];
     this.samples = [];
+    for (const o of this._helpers || []) o.parent && o.parent.remove(o);
+    this._helpers = [];
   }
 
   _mesh(geo, parentName, pos, mat = this.skin, rot) {
@@ -561,7 +563,7 @@ export class Figure {
       const kb = Math.max(0, 0.02 + 0.3 * mb2 * leanK);
       const yE = 0.105 * u, pe = prof(yE);
       const ySc = 0.345 * u, ps = prof(ySc);
-      const rzE = 0.014 * v, rzS = 0.024 * v;
+      const rzE = 0.014 * v, rzS = 0.03 * v;
       const yT = 0.452 * u - 0.012 * v;
       if (fatPad > 0.05) {
         const yF = 0.05 * u, pf = prof(yF), yN = 0.02 * u, pn = prof(yN);
@@ -577,8 +579,10 @@ export class Figure {
           const prx = pb.rx * 0.48, pry = Math.min(pecR * 0.9, prx * 0.6), prz = pecR * 0.7;
           F([sg * pb.rx * 0.5, yB + 0.02 * v, pb.zf * 0.866 + pecR * 0.22 - prz + lean(yB)], [prx, pry, prz], 0.04 * v, 0.016 * v, [0, sg * 0.45, sg * 0.18]);
         }
-        F([sg * 0.024 * v, yE, -pe.zb + rzE * (1 - kb)], [0.02 * v, 0.1 * u, rzE], 0.012 * v);
-        F([sg * 0.078 * v, ySc, -ps.zb + rzS * (1 - 0.45 * kb) + lean(ySc)], [0.038 * v, 0.072 * u, rzS], 0.03 * v, 0.03 * v, [0, sg * 0.2, -sg * 0.14]);
+        F([sg * 0.024 * v, yE, -pe.zb + rzE * (1 - kb)], [0.022 * v, 0.1 * u, rzE], 0.02 * v);
+        // shoulder blades only show through on lean, muscular backs (Simblet); otherwise the upper back stays smooth
+        const scK = clamp((kb - 0.15) / 0.25, 0, 1);
+        if (scK > 0) F([sg * 0.088 * v, ySc, -ps.zb * 0.97 + rzS * (1 - 0.18 * scK) + lean(ySc)], [0.04 * v, 0.075 * u, rzS], 0.04 * v, 0.04 * v, [0, sg * 0.35, -sg * 0.12]);
         F([sg * 0.085 * v, yT, -0.012 * v + lean(yT)], [0.075 * v, 0.03 * v, 0.05 * v], 0.03 * v, 0.03 * v, [0, 0, -sg * 0.32]);
       }
       // One signed-distance shape: the torso's cross-sections, every form above and both upper thighs, joined
@@ -742,8 +746,15 @@ export class Figure {
         const side = sstep(0.004 * v, 0.045 * v, Math.abs(x));
         const low = 1 - sstep(-0.13 * u, -0.03 * u, y);
         const wt = lerp(Math.min(0.95, side * low * (z < 0 ? 0.6 : 0.45)), 1, sstep(-d.hipDrop + 0.01 * s, -d.hipDrop - 0.1 * s, y));
-        si[i * 4 + 1] = 1; si[i * 4 + 2] = 2; si[i * 4 + 3] = x > 0 ? 3 : 4;
-        sw[i * 4] = 1 - a - wt; sw[i * 4 + 1] = a * (1 - b); sw[i * 4 + 2] = a * b; sw[i * 4 + 3] = wt;
+        if (wt > 0) {
+          // pelvis -> half-turn helper -> thigh, so a deep hip bend never averages the full angle (no pinching)
+          const L = wt, hw = L < 0.5 ? 2 * L : 2 - 2 * L, tw = Math.max(0, 2 * L - 1);
+          si[i * 4 + 1] = 1; si[i * 4 + 2] = x > 0 ? 5 : 6; si[i * 4 + 3] = x > 0 ? 3 : 4;
+          sw[i * 4] = Math.max(0, 1 - a - hw - tw); sw[i * 4 + 1] = a; sw[i * 4 + 2] = hw; sw[i * 4 + 3] = tw;
+        } else {
+          si[i * 4 + 1] = 1; si[i * 4 + 2] = 2; si[i * 4 + 3] = x > 0 ? 3 : 4;
+          sw[i * 4] = 1 - a; sw[i * 4 + 1] = a * (1 - b); sw[i * 4 + 2] = a * b; sw[i * 4 + 3] = 0;
+        }
       }
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
       geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
@@ -763,7 +774,17 @@ export class Figure {
       this.meshes.push(tm);
       const back = (y) => new THREE.Matrix4().makeTranslation(0, -y, 0);
       const hipAt = (sg) => new THREE.Matrix4().makeTranslation(-sg * d.hipW, d.hipDrop, 0);
-      tm.bind(new THREE.Skeleton([this.j.hips, this.j.spine, this.j.chest, this.j.hipL, this.j.hipR], [new THREE.Matrix4(), back(0), back(d.spine), hipAt(1), hipAt(-1)]), new THREE.Matrix4());
+      // helper joints at each hip that turn half as far as the thigh
+      const halfJ = (sg) => {
+        const hj = this.j[sg > 0 ? 'hipL' : 'hipR'], o = new THREE.Object3D(), I = new THREE.Quaternion();
+        o.position.set(sg * d.hipW, -d.hipDrop, 0);
+        o.updateMatrixWorld = function (force) { this.quaternion.copy(I).slerp(hj.quaternion, 0.5); THREE.Object3D.prototype.updateMatrixWorld.call(this, force); };
+        this.j.hips.add(o);
+        (this._helpers = this._helpers || []).push(o);
+        return o;
+      };
+      const hL = halfJ(1), hR = halfJ(-1);
+      tm.bind(new THREE.Skeleton([this.j.hips, this.j.spine, this.j.chest, this.j.hipL, this.j.hipR, hL, hR], [new THREE.Matrix4(), back(0), back(d.spine), hipAt(1), hipAt(-1), hipAt(1), hipAt(-1)]), new THREE.Matrix4());
       geo.computeBoundingSphere();
       tm.boundingSphere = geo.boundingSphere.clone();
       tm.boundingSphere.radius *= 1.6;
