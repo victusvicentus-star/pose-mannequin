@@ -707,9 +707,24 @@ export class Figure {
         };
         const flex = morph((i) => groove[i] + ridge[i]);
         const arch = morph((i) => -groove[i] * 0.9);
+        // deep hip bend: the buttock stretches over the bend and rounds out instead of going flat
+        const bC = gy - 0.07 * v, bAmt = 0.045 * v * (0.75 + 0.25 * gk);
+        const hipBend = (sg) => morph((i) => {
+          const x = P0.getX(i), y = P0.getY(i), nz = N1.getZ(i);
+          const gx = (x - sg * 0.06 * v) / (0.08 * v), gyv = (y - bC) / (0.075 * v);
+          return bAmt * Math.exp(-(gx * gx + gyv * gyv)) * sstep(0.35, -0.6, nz) * sstep(-0.02 * v, 0.03 * v, sg * x);
+        });
+        const bendL = hipBend(1), bendR = hipBend(-1);
+        // bending forward (spine or hips) flattens the hollow of the lower back (Simblet, The Spine)
+        const Lc = lerp(0.15, 0.22, sx);
+        const lumbar = morph((i) => {
+          const y = P0.getY(i), nz = N1.getZ(i), yn = y / u;
+          const g = Lc * Math.exp(-((yn - 0.1) * (yn - 0.1)) / (2 * 0.055 * 0.055));
+          return prof(y).zb * g / (1 - g) * 0.95 * sstep(0.2, -0.7, nz);
+        });
         bfg.dispose();
-        geo.morphAttributes.position = [flex[0], arch[0]];
-        geo.morphAttributes.normal = [flex[1], arch[1]];
+        geo.morphAttributes.position = [flex[0], arch[0], bendL[0], bendR[0], lumbar[0]];
+        geo.morphAttributes.normal = [flex[1], arch[1], bendL[1], bendR[1], lumbar[1]];
         geo.morphTargetsRelative = true;
       }
       {
@@ -762,11 +777,19 @@ export class Figure {
       tm.castShadow = true;
       tm.frustumCulled = false;
       {
-        const js = this.j.spine, jc = this.j.chest;
+        const js = this.j.spine, jc = this.j.chest, hl = this.j.hipL, hr = this.j.hipR;
+        const DOWN = new THREE.Vector3(0, -1, 0), tmpV = new THREE.Vector3();
+        const bendOf = (j) => { tmpV.copy(DOWN).applyQuaternion(j.quaternion); return Math.max(0, tmpV.z); };
         tm.onBeforeRender = () => {
           const f = js.rotation.x + jc.rotation.x * 0.7;
           tm.morphTargetInfluences[0] = clamp(f / 0.85, 0, 1);
           tm.morphTargetInfluences[1] = clamp(-f / 0.4, 0, 1);
+          // thigh pointing forward (z > 0) = hip bent; full effect once the thigh is past horizontal and folding
+          const ang = (j) => { tmpV.copy(DOWN).applyQuaternion(j.quaternion); return Math.atan2(tmpV.z, -tmpV.y); };
+          tm.morphTargetInfluences[2] = clamp((ang(hl) - 0.9) / 1.3, 0, 1);
+          tm.morphTargetInfluences[3] = clamp((ang(hr) - 0.9) / 1.3, 0, 1);
+          const hb = Math.max(0, (ang(hl) + ang(hr)) / 2 - 0.5) / 1.6;
+          tm.morphTargetInfluences[4] = clamp(Math.max(f / 0.7, hb), 0, 1);
         };
       }
       tm.userData.figure = this;
