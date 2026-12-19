@@ -25,7 +25,6 @@ const app = {
 try {
   const l = localStorage.getItem(LANG_KEY);
   if (l === 'ja' || l === 'en') app.lang = l;
-  else if (!/^ja/i.test(navigator.language || '')) app.lang = 'en';
   const v = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null');
   if (v) Object.assign(app.view, v);
 } catch (e) { /* ignore */ }
