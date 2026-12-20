@@ -4,6 +4,7 @@ import { solveTwoBone } from './ik.js';
 import { BODY_POSES, HAND_POSES } from './poses.js';
 import { STR } from './i18n.js';
 import { lib, addItem, updateItem, removeItem, findChar } from './library.js';
+import { HELP } from './help.js';
 
 const D2R = Math.PI / 180;
 const SAVE_KEY = 'pm1-scene';
@@ -540,6 +541,7 @@ function renderTop() {
     h('div', { class: 'tools' },
       h('button', { class: 'tb', type: 'button', title: t('undo'), disabled: history.idx <= 0, onclick: undo }, '↶'),
       h('button', { class: 'tb', type: 'button', title: t('redo'), disabled: history.idx >= history.stack.length - 1, onclick: redo }, '↷'),
+      h('button', { class: 'tb', type: 'button', title: t('help'), onclick: openHelp }, '?'),
       h('button', { class: 'tb lang', type: 'button', onclick: toggleLang }, t('lang')),
     ),
   );
@@ -716,6 +718,26 @@ function sectionPoses(f) {
   else if (ch) body = [group(fmtT('char_poses', ch.name), mine), group(mine.length ? t('other_poses') : null, others)];
   else body = group(null, lib.poses);
   return h('div', { class: 'section' }, head, body, chip('＋ ' + t('save_pose'), savePose, false, ' wide'));
+}
+
+
+// ---------------------------------------------------------------- how-to guide
+const HELP_KEY = 'pm1-help';
+function openHelp() {
+  const H = HELP[app.lang] || HELP.en;
+  const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+  const back = h('div', { class: 'modal-back' });
+  const close = () => back.remove();
+  back.addEventListener('pointerdown', (e) => { if (e.target === back) close(); });
+  back.append(h('div', { class: 'modal help' },
+    h('div', { class: 'help-head' }, h('div', { class: 'modal-title' }, H.title), chip(H.close, close, false, ' primary')),
+    h('div', { class: 'help-body' }, H.sections.map((sec) => h('div', { class: 'help-sec' },
+      h('h4', {}, sec.h),
+      h('ul', {}, sec.items.map((it) => Array.isArray(it)
+        ? h('li', { class: 'dot' }, h('span', { class: 'help-dot', style: `background:${hex(it[0])}` }), it[1])
+        : h('li', {}, it))))))));
+  document.body.append(back);
+  try { localStorage.setItem(HELP_KEY, '1'); } catch (e) { /* */ }
 }
 
 // ---------------------------------------------------------------- panel
@@ -961,6 +983,7 @@ function paneView() {
       h('div', { class: 'chips' }, ['dark', 'gray', 'light', 'white', 'clear'].map((k) => chip(t('bg_' + k), () => { v.bg = k; applyView(); renderPanel(); }, v.bg === k))),
     ),
     h('div', { class: 'section' }, chip(t('export'), exportImage, false, ' wide primary')),
+    h('div', { class: 'section' }, chip(t('help'), openHelp, false, ' wide')),
   ];
 }
 
@@ -1017,6 +1040,7 @@ function init() {
   history.idx = 0;
   renderAll();
   loop();
+  try { if (!localStorage.getItem(HELP_KEY)) setTimeout(openHelp, 600); } catch (e) { /* */ }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

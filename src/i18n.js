@@ -2,7 +2,7 @@ export const STR = {
   ja: {
     title: 'ポーズ人形',
     tab_pose: 'ポーズ', tab_body: '体型', tab_hair: '髪', tab_view: '表示',
-    my_chars: 'マイキャラ', save_char: '今の体型と髪をキャラとして保存', no_chars: 'まだありません。体型と髪を整えてから保存してください。',
+    help: '使い方', my_chars: 'マイキャラ', save_char: '今の体型と髪をキャラとして保存', no_chars: 'まだありません。体型と髪を整えてから保存してください。',
     my_poses: 'マイポーズ', save_pose: '今のポーズを保存', no_poses: 'まだありません。ポーズを作ってから保存してください。',
     manage: '編集', manage_done: '完了', rename: '名前', overwrite: '上書き', delete: '削除',
     name_char: 'キャラの名前', name_pose: 'ポーズの名前', ok: 'OK', cancel: 'キャンセル',
@@ -35,7 +35,7 @@ export const STR = {
   en: {
     title: 'Pose Mannequin',
     tab_pose: 'Pose', tab_body: 'Body', tab_hair: 'Hair', tab_view: 'View',
-    my_chars: 'My characters', save_char: 'Save body and hair as a character', no_chars: 'None yet. Shape the body and hair, then save.',
+    help: 'How to use', my_chars: 'My characters', save_char: 'Save body and hair as a character', no_chars: 'None yet. Shape the body and hair, then save.',
     my_poses: 'My poses', save_pose: 'Save current pose', no_poses: 'None yet. Make a pose, then save it.',
     manage: 'Edit', manage_done: 'Done', rename: 'Rename', overwrite: 'Update', delete: 'Delete',
     name_char: 'Character name', name_pose: 'Pose name', ok: 'OK', cancel: 'Cancel',
