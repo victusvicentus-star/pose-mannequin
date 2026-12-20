@@ -3,6 +3,7 @@ import { Figure, JOINT_INFO, HINGE_AXIS, DEFAULT_PARAMS, SKIN_COLORS, limitRange
 import { solveTwoBone } from './ik.js';
 import { BODY_POSES, HAND_POSES } from './poses.js';
 import { STR } from './i18n.js';
+import { lib, addItem, updateItem, removeItem, findChar } from './library.js';
 
 const D2R = Math.PI / 180;
 const SAVE_KEY = 'pm1-scene';
@@ -588,6 +589,135 @@ function toast(msg) {
   toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 1800);
 }
 
+
+// ---------------------------------------------------------------- dialogs
+function modal(build) {
+  return new Promise((resolve) => {
+    const back = h('div', { class: 'modal-back' });
+    const close = (v) => { back.remove(); resolve(v); };
+    back.addEventListener('pointerdown', (e) => { if (e.target === back) close(null); });
+    back.append(h('div', { class: 'modal' }, build(close)));
+    document.body.append(back);
+    const inp = back.querySelector('input');
+    if (inp) setTimeout(() => { inp.focus(); inp.select(); }, 30);
+  });
+}
+function askText(title, initial = '') {
+  return modal((close) => {
+    const inp = h('input', { type: 'text', class: 'modal-input', value: initial, maxlength: '40', enterkeyhint: 'done' });
+    const ok = () => { const v = inp.value.trim(); close(v || null); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') close(null); });
+    return [h('div', { class: 'modal-title' }, title), inp,
+      h('div', { class: 'modal-btns' }, chip(t('cancel'), () => close(null)), chip(t('ok'), ok, false, ' primary'))];
+  });
+}
+function askConfirm(msg, yes) {
+  return modal((close) => [h('div', { class: 'modal-title' }, msg),
+    h('div', { class: 'modal-btns' }, chip(t('cancel'), () => close(false)), chip(yes, () => close(true), true))]);
+}
+const fmtT = (k, n) => t(k).replace('{n}', n);
+const nextName = (base, list) => { let i = list.length + 1; while (list.some((x) => x.name === base + ' ' + i)) i++; return base + ' ' + i; };
+
+// ---------------------------------------------------------------- my characters / my poses
+app.manageChars = false;
+app.managePoses = false;
+function charState(f) {
+  return { params: { ...f.params }, hair: { ...f.hair }, color: f.color };
+}
+function applyChar(c) {
+  const f = curFig();
+  f.setParams({ ...DEFAULT_PARAMS, ...c.params });
+  f.setHair(c.hair?.style ?? null, c.hair?.color ?? null);
+  if (c.color != null) f.setColor(c.color);
+  f.charId = c.id;
+  f.ground();
+  renderAll();
+  commit();
+  requestRender();
+  toast(fmtT('char_applied', c.name));
+}
+async function saveChar() {
+  const f = curFig();
+  const name = await askText(t('name_char'), nextName(t('default_char'), lib.chars));
+  if (!name) return;
+  const c = addItem('char', { name, ...charState(f) });
+  if (!c) { toast(t('save_failed')); return; }
+  f.charId = c.id;
+  commit();
+  renderPanel();
+  toast(t('saved'));
+}
+function itemRow(kind, it, onApply, active) {
+  const f = curFig();
+  return h('div', { class: 'lib-row' + (active ? ' on' : '') },
+    h('button', { class: 'lib-name', type: 'button', onclick: onApply }, it.name),
+    h('button', { class: 'lib-act', type: 'button', title: t('rename'), onclick: async () => {
+      const n = await askText(t('rename'), it.name);
+      if (n) { updateItem(kind, it.id, { name: n }); renderPanel(); }
+    } }, t('rename')),
+    h('button', { class: 'lib-act', type: 'button', onclick: async () => {
+      if (!(await askConfirm(fmtT('confirm_over', it.name), t('overwrite')))) return;
+      updateItem(kind, it.id, kind === 'char' ? charState(f) : { joints: f.getJoints() });
+      if (kind === 'char') { f.charId = it.id; commit(); }
+      renderPanel();
+      toast(t('saved'));
+    } }, t('overwrite')),
+    h('button', { class: 'lib-act del', type: 'button', onclick: async () => {
+      if (!(await askConfirm(fmtT('confirm_del', it.name), t('delete')))) return;
+      removeItem(kind, it.id);
+      for (const g of app.figs) if (kind === 'char' && g.charId === it.id) g.charId = null;
+      renderPanel();
+    } }, t('delete')));
+}
+function sectionChars(f) {
+  const head = h('div', { class: 'lib-head' }, h('h4', {}, t('my_chars')),
+    lib.chars.length ? h('button', { class: 'lib-manage', type: 'button', onclick: () => { app.manageChars = !app.manageChars; renderPanel(); } },
+      app.manageChars ? t('manage_done') : t('manage')) : null);
+  let body;
+  if (!lib.chars.length) body = h('div', { class: 'hint' }, t('no_chars'));
+  else if (app.manageChars) body = h('div', { class: 'lib-list' }, lib.chars.map((c) => itemRow('char', c, () => applyChar(c), f.charId === c.id)));
+  else body = h('div', { class: 'chips' }, lib.chars.map((c) => chip(c.name, () => applyChar(c), f.charId === c.id)));
+  return h('div', { class: 'section' }, head, body, chip('＋ ' + t('save_char'), saveChar, false, ' wide'));
+}
+
+function applySavedPose(p) {
+  const f = curFig();
+  f.setJoints(p.joints);
+  f.ground();
+  app.joint = null;
+  renderJointBox();
+  commit();
+  requestRender();
+}
+async function savePose() {
+  const f = curFig();
+  const name = await askText(t('name_pose'), nextName(t('default_pose'), lib.poses));
+  if (!name) return;
+  if (!addItem('pose', { name, charId: f.charId || null, joints: f.getJoints() })) { toast(t('save_failed')); return; }
+  renderPanel();
+  toast(t('saved'));
+}
+function sectionPoses(f) {
+  const ch = f.charId ? findChar(f.charId) : null;
+  const mine = ch ? lib.poses.filter((p) => p.charId === ch.id) : [];
+  const others = lib.poses.filter((p) => !ch || p.charId !== ch.id);
+  const head = h('div', { class: 'lib-head' }, h('h4', {}, t('my_poses')),
+    lib.poses.length ? h('button', { class: 'lib-manage', type: 'button', onclick: () => { app.managePoses = !app.managePoses; renderPanel(); } },
+      app.managePoses ? t('manage_done') : t('manage')) : null);
+  const group = (title, list) => {
+    if (!list.length) return null;
+    const items = app.managePoses
+      ? h('div', { class: 'lib-list' }, list.map((p) => itemRow('pose', p, () => applySavedPose(p), false)))
+      : h('div', { class: 'chips' }, list.map((p) => chip(p.name, () => applySavedPose(p))));
+    return [title ? h('div', { class: 'lib-sub' }, title) : null, items];
+  };
+  let body;
+  if (!lib.poses.length) body = h('div', { class: 'hint' }, t('no_poses'));
+  else if (ch) body = [group(fmtT('char_poses', ch.name), mine), group(mine.length ? t('other_poses') : null, others)];
+  else body = group(null, lib.poses);
+  return h('div', { class: 'section' }, head, body, chip('＋ ' + t('save_pose'), savePose, false, ' wide'));
+}
+
 // ---------------------------------------------------------------- panel
 const tabsEl = document.getElementById('tabs');
 const bodyEl = document.getElementById('panelBody');
@@ -630,6 +760,7 @@ function panePose(f) {
     ),
     turn,
     jointBox,
+    sectionPoses(f),
     h('div', { class: 'section' }, h('h4', {}, t('presets')), h('div', { class: 'chips' }, presetBtns)),
     h('div', { class: 'section' }, h('h4', {}, t('hands')), sideSeg, h('div', { class: 'chips' }, handBtns),
       chip(app.fingerMode ? t('fingers_done') : t('fingers_edit'), toggleFingerMode, app.fingerMode, ' wide')),
@@ -748,7 +879,7 @@ const BODY_GROUPS = [
   ['g_muscle', [['muscleChest', 0, 1.5, 0.01], ['muscleBack', 0, 1.5, 0.01], ['muscleArms', 0, 1.5, 0.01], ['muscleLegs', 0, 1.5, 0.01], ['fat', 0, 1.5, 0.01]]],
 ];
 function paneBody(f) {
-  const out = [];
+  const out = [sectionChars(f)];
   const setSex = (v) => { f.setParams({ sex: v }); renderPanel(); commit(); requestRender(); };
   out.push(h('div', { class: 'section' },
     h('div', { class: 'seg' },

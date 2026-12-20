@@ -183,6 +183,7 @@ export class Figure {
   constructor(state = {}) {
     this.id = state.id || Math.random().toString(36).slice(2, 8);
     this.name = state.name || '';
+    this.charId = state.charId || null;
     this.params = { ...DEFAULT_PARAMS, ...(state.params || {}) };
     this.color = state.color ?? SKIN_COLORS[0];
     this.hair = { style: 'short', color: 0x3a2a20, ...(state.hair || {}) };
@@ -1136,7 +1137,7 @@ export class Figure {
 
   getState() {
     return {
-      id: this.id, name: this.name, color: this.color, params: { ...this.params },
+      id: this.id, name: this.name, charId: this.charId, color: this.color, params: { ...this.params },
       hair: { ...this.hair }, marker: this.marker,
       joints: this.getJoints(),
       pos: this.group.position.toArray().map((v) => Math.round(v * 1000) / 1000),
